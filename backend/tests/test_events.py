@@ -1,0 +1,451 @@
+"""Tests of the events: grouping, titles, embedding, rebuilds, the grouped feed and its API."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+from datetime import timedelta
+
+import httpx
+import numpy as np
+import pytest
+from factories import BASE_TIME, add_item, add_source
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from alpheus import config, events
+from alpheus.events import (
+    EventPost,
+    apply_links,
+    group_posts,
+    headline,
+    model_key,
+    rebuild_events,
+)
+from alpheus.models import AdFlag, Event, EventItem, FeedItem, ItemEmbedding, Source
+from alpheus.settings import load_settings
+
+NOW = BASE_TIME + timedelta(hours=1)
+KEY = model_key(config.DEFAULT_EMBEDDINGS_MODEL)
+# Long enough to take part in events (config.EVENTS_MIN_TEXT_CHARS).
+LONG = " — a text that is long enough to be grouped into an event"
+
+
+def _vector(degrees: float) -> np.ndarray:
+    """Return a unit vector in the plane at the given angle.
+
+    Two such vectors have the similarity ``cos(difference of the angles)``.
+
+    :param degrees: Angle of the vector.
+    :return: Float32 vector of length 1.
+    """
+    radians = math.radians(degrees)
+    return np.array([math.cos(radians), math.sin(radians)], dtype=np.float32)
+
+
+def _post(item_id: int, source_id: int, hours: float, degrees: float) -> EventPost:
+    """Build a post for the grouping function.
+
+    :param item_id: Id of the post.
+    :param source_id: Id of its source.
+    :param hours: Publication time, in hours after ``BASE_TIME``.
+    :param degrees: Angle of its vector.
+    :return: The post.
+    """
+    return EventPost(
+        item_id, source_id, BASE_TIME + timedelta(hours=hours), f"post {item_id}", _vector(degrees)
+    )
+
+
+def _ids(groups: list[list[EventPost]]) -> list[list[int]]:
+    """Return the post ids of each group.
+
+    :param groups: Groups from :func:`group_posts`.
+    :return: Ids, group by group.
+    """
+    return [[post.item_id for post in group] for group in groups]
+
+
+def _embed(session: Session, item: FeedItem, degrees: float) -> None:
+    """Store a vector for a post, as ``embed_missing`` would.
+
+    :param session: Open database session.
+    :param item: The post.
+    :param degrees: Angle of its vector.
+    """
+    session.add(ItemEmbedding(item_id=item.id, model_key=KEY, vector=_vector(degrees).tobytes()))
+    session.commit()
+
+
+@pytest.fixture()
+def frozen_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the events code see ``NOW`` as the current time.
+
+    :param monkeypatch: Pytest helper that restores the clock afterwards.
+    """
+    monkeypatch.setattr(events, "utc_now", lambda: NOW)
+
+
+def test_similar_posts_join_one_group() -> None:
+    """Join a post to a similar open group; a different post starts its own."""
+    groups = group_posts([_post(1, 1, 0, 0), _post(2, 2, 1, 20), _post(3, 3, 2, 90)])
+
+    assert _ids(groups) == [[1, 2], [3]]
+
+
+def test_a_group_closes_after_the_time_span() -> None:
+    """Start a new group for a similar post that comes too late."""
+    late = config.EVENTS_MAX_SPAN_HOURS + 1
+    groups = group_posts([_post(1, 1, 0, 0), _post(2, 2, late, 0)])
+
+    assert _ids(groups) == [[1], [2]]
+
+
+def test_joining_by_the_centre_stops_chains() -> None:
+    """Keep a post out when it is like the last member but not like the group as a whole.
+
+    30 degrees apart means similarity 0.87, above the threshold of 0.82; the third post is
+    30 degrees from the second one but 45 degrees from the centre of the first two.
+    """
+    groups = group_posts([_post(1, 1, 0, 0), _post(2, 2, 1, 30), _post(3, 3, 2, 60)])
+
+    assert _ids(groups) == [[1, 2], [3]]
+
+
+def test_headline_takes_the_first_real_line() -> None:
+    """Drop marks, links and VK mention markup from the title; cut long titles at a word."""
+    text = "\n🔥 [club1|Яндекс] открыл https://ya.ru/news офис\nподробности"
+    assert headline(text) == "Яндекс открыл офис"
+
+    long_title = headline("слово " * 60)
+    assert len(long_title) <= config.EVENTS_TITLE_MAX_CHARS
+    assert long_title.endswith("слово…")
+
+
+def test_rebuild_groups_only_posts_that_take_part(session_factory: sessionmaker[Session]) -> None:
+    """Group posts of two sources; leave out ads, short texts, switched-off sources.
+
+    :param session_factory: Session factory of the test database.
+    """
+    with session_factory() as session:
+        first = add_source(session, external_id="1", title="First", handle="first")
+        second = add_source(session, external_id="2", title="Second", handle="second")
+        third = add_source(session, external_id="3", title="Third", handle="third")
+        off = add_source(session, external_id="4", title="Off", handle="off", is_active=False)
+        news = add_item(session, first, "1", minutes_ago=30, text="Big news" + LONG)
+        retold = add_item(session, second, "1", minutes_ago=20, text="Big news retold" + LONG)
+        ad = add_item(session, third, "1", minutes_ago=10, text="Big news ad" + LONG)
+        short = add_item(session, third, "2", minutes_ago=5, text="Big news")
+        hidden = add_item(session, off, "1", minutes_ago=5, text="Big news off" + LONG)
+        for item in (news, retold, ad, short, hidden):
+            _embed(session, item, 0)
+        session.add(AdFlag(item_id=ad.id, rule="erid"))
+        session.commit()
+
+        assert rebuild_events(session, KEY, now=NOW) == (1, 2)
+        session.commit()
+
+        (event,) = session.scalars(select(Event))
+        members = set(session.scalars(select(EventItem.item_id)))
+        assert members == {news.id, retold.id}
+        assert (event.item_count, event.source_count) == (2, 2)
+        assert event.title.startswith("Big news")
+
+
+def test_rebuild_needs_two_sources(session_factory: sessionmaker[Session]) -> None:
+    """Make no event of similar posts of one source.
+
+    :param session_factory: Session factory of the test database.
+    """
+    with session_factory() as session:
+        source = add_source(session)
+        for number in range(3):
+            _embed(session, add_item(session, source, str(number), text=f"News {number}" + LONG), 0)
+
+        assert rebuild_events(session, KEY, now=NOW) == (0, 0)
+
+
+def test_rebuild_keeps_events_before_the_window(session_factory: sessionmaker[Session]) -> None:
+    """Leave events that ended before the window alone and never regroup their posts.
+
+    :param session_factory: Session factory of the test database.
+    """
+    with session_factory() as session:
+        first = add_source(session, external_id="1", title="First", handle="first")
+        second = add_source(session, external_id="2", title="Second", handle="second")
+        old_a = add_item(session, first, "1", minutes_ago=0, text="Old news" + LONG)
+        old_b = add_item(session, second, "1", minutes_ago=0, text="Old news too" + LONG)
+        for item in (old_a, old_b):
+            _embed(session, item, 0)
+        assert rebuild_events(session, KEY, now=NOW) == (1, 2)
+        session.commit()
+        old_event_id = session.scalar(select(Event.id))
+
+        later = NOW + timedelta(days=config.EVENTS_WINDOW_DAYS + 1)
+        assert rebuild_events(session, KEY, now=later) == (0, 0)
+        session.commit()
+
+        assert session.scalar(select(Event.id)) == old_event_id
+        assert len(session.scalars(select(EventItem)).all()) == 2
+
+
+def test_embed_missing_sends_new_long_posts_once(
+    session_factory: sessionmaker[Session], frozen_now: None
+) -> None:
+    """Embed each long post of the window once, with the instruction in front.
+
+    :param session_factory: Session factory of the test database.
+    :param frozen_now: Fixture that fixes the current time.
+    """
+    with session_factory() as session:
+        first = add_source(session, external_id="1", title="First", handle="first")
+        second = add_source(session, external_id="2", title="Second", handle="second")
+        add_item(session, first, "1", minutes_ago=2, text="Rocket launch" + LONG)
+        add_item(session, second, "1", minutes_ago=1, text="Rocket launch again" + LONG)
+        add_item(session, second, "2", text="short")
+    sent: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        texts = json.loads(request.content)["input"]
+        sent.extend(texts)
+        data = [{"index": index, "embedding": [3.0, 4.0]} for index in range(len(texts))]
+        return httpx.Response(200, json={"data": data})
+
+    settings = load_settings(
+        {config.ENV_DATABASE_URL: "sqlite://", config.ENV_EMBEDDINGS_URL: "http://api.test/v1"}
+    )
+    transport = httpx.MockTransport(handler)
+
+    result = asyncio.run(events.update_events(settings, session_factory, transport))
+
+    assert (result.embedded, result.events, result.grouped_items) == (2, 1, 2)
+    assert len(sent) == 2
+    assert all(text.startswith(config.EVENTS_INSTRUCTION) for text in sent)
+    with session_factory() as session:
+        stored = session.scalars(select(ItemEmbedding)).all()
+        assert {row.model_key for row in stored} == {KEY}
+        assert np.allclose(np.frombuffer(stored[0].vector, dtype=np.float32), [0.6, 0.8])
+    assert asyncio.run(events.embed_missing(settings, session_factory, transport)) == 0
+
+
+def _two_source_event(session_factory: sessionmaker[Session]) -> dict[str, int]:
+    """Store an event of two posts and one post outside any event.
+
+    :param session_factory: Session factory of the test database.
+    :return: Ids: ``first``, ``second`` (sources), ``old``, ``new`` (event posts), ``lone``.
+    """
+    with session_factory() as session:
+        first = add_source(session, external_id="1", title="First", handle="first")
+        second = add_source(session, external_id="2", title="Second", handle="second")
+        old = add_item(session, first, "1", minutes_ago=30, text="Election results" + LONG)
+        lone = add_item(session, first, "2", minutes_ago=20, text="Weather" + LONG)
+        new = add_item(session, second, "1", minutes_ago=10, text="Election results now" + LONG)
+        _embed(session, old, 0)
+        _embed(session, lone, 90)
+        _embed(session, new, 5)
+        rebuild_events(session, KEY, now=NOW)
+        session.commit()
+        return {
+            "first": first.id,
+            "second": second.id,
+            "old": old.id,
+            "new": new.id,
+            "lone": lone.id,
+        }
+
+
+def _feed(api_client: TestClient, **params: str | int | bool) -> dict:
+    """Request the feed.
+
+    :param api_client: API test client.
+    :param params: Query parameters.
+    :return: Body of the response.
+    """
+    response = api_client.get("/api/feed", params=params)
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_grouped_feed_shows_one_card_per_event(
+    api_client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    """Show the newest post of an event with the event's data; the plain feed is unchanged.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    """
+    ids = _two_source_event(session_factory)
+
+    plain = _feed(api_client)
+    grouped = _feed(api_client, group_events=True)
+
+    assert [item["id"] for item in plain["items"]] == [ids["new"], ids["lone"], ids["old"]]
+    assert all(item["event"] is None for item in plain["items"])
+    assert [item["id"] for item in grouped["items"]] == [ids["new"], ids["lone"]]
+    event = grouped["items"][0]["event"]
+    assert event["item_ids"] == [ids["new"], ids["old"]]
+    assert event["source_titles"] == ["Second", "First"]
+    assert (event["item_count"], event["source_count"]) == (2, 2)
+    assert grouped["items"][1]["event"] is None
+    # A single source's feed is never grouped.
+    single = _feed(api_client, group_events=True, source_id=ids["first"])
+    assert [item["id"] for item in single["items"]] == [ids["lone"], ids["old"]]
+
+
+def test_grouped_feed_pages_and_filters(
+    api_client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    """Never show an event twice across pages; let the filters choose its newest post.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    """
+    ids = _two_source_event(session_factory)
+
+    first_page = _feed(api_client, group_events=True, limit=1)
+    second_page = _feed(api_client, group_events=True, limit=1, cursor=first_page["next_cursor"])
+    assert [item["id"] for item in first_page["items"]] == [ids["new"]]
+    assert [item["id"] for item in second_page["items"]] == [ids["lone"]]
+    assert second_page["next_cursor"] is None
+
+    api_client.put(f"/api/items/{ids['new']}/state", json={"is_read": True})
+    unread = _feed(api_client, group_events=True, view="unread")
+    assert [item["id"] for item in unread["items"]] == [ids["lone"], ids["old"]]
+    assert unread["items"][1]["event"]["item_ids"] == [ids["new"], ids["old"]]
+
+
+def test_event_posts_endpoint(
+    api_client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    """Return all posts of an event, newest first; 404 for an unknown event.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    """
+    ids = _two_source_event(session_factory)
+    event_id = _feed(api_client, group_events=True)["items"][0]["event"]["id"]
+
+    response = api_client.get(f"/api/events/{event_id}")
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()] == [ids["new"], ids["old"]]
+    assert api_client.get(f"/api/events/{event_id + 100}").status_code == 404
+
+
+def test_source_switch_keeps_its_posts_out_of_events(
+    api_client: TestClient, session_factory: sessionmaker[Session], frozen_now: None
+) -> None:
+    """Switch a source's events off and on; the events are rebuilt at once.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    :param frozen_now: Fixture that fixes the current time.
+    """
+    ids = _two_source_event(session_factory)
+
+    response = api_client.put(f"/api/sources/{ids['second']}/events", json={"enabled": False})
+
+    assert response.status_code == 200
+    assert response.json()["group_events"] is False
+    sources = api_client.get("/api/sources").json()
+    assert {source["title"]: source["group_events"] for source in sources} == {
+        "First": True,
+        "Second": False,
+    }
+    assert len(_feed(api_client, group_events=True)["items"]) == 3
+
+    api_client.put(f"/api/sources/{ids['second']}/events", json={"enabled": True})
+    assert len(_feed(api_client, group_events=True)["items"]) == 2
+    assert api_client.put("/api/sources/999/events", json={"enabled": True}).status_code == 404
+
+
+def test_links_move_posts_to_their_anchor_group() -> None:
+    """Move a linked post into its anchor's group; ignore a link to a post not grouped."""
+    groups = group_posts([_post(1, 1, 0, 0), _post(2, 2, 1, 5), _post(3, 3, 2, 90)])
+
+    assert _ids(apply_links(groups, {3: 1})) == [[1, 2, 3]]
+    assert _ids(apply_links(groups, {2: 3})) == [[1], [2, 3]]
+    assert _ids(apply_links(groups, {3: 99})) == [[1, 2], [3]]
+
+
+def test_taking_a_post_out_of_its_event(
+    api_client: TestClient, session_factory: sessionmaker[Session], frozen_now: None
+) -> None:
+    """Keep a post out of events across rebuilds; let it back in on request.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    :param frozen_now: Fixture that fixes the current time.
+    """
+    ids = _two_source_event(session_factory)
+    url = f"/api/items/{ids['new']}/event-exclusion"
+
+    assert api_client.put(url, json={"excluded": True}).status_code == 204
+    # Only posts of one source are left, so there is no event.
+    assert all(item["event"] is None for item in _feed(api_client, group_events=True)["items"])
+    with session_factory() as session:
+        rebuild_events(session, KEY, now=NOW)
+        session.commit()
+    assert len(_feed(api_client, group_events=True)["items"]) == 3
+
+    assert api_client.put(url, json={"excluded": False}).status_code == 204
+    assert len(_feed(api_client, group_events=True)["items"]) == 2
+    missing = api_client.put("/api/items/999/event-exclusion", json={"excluded": True})
+    assert missing.status_code == 404
+
+
+def test_adding_a_post_to_an_event(
+    api_client: TestClient, session_factory: sessionmaker[Session], frozen_now: None
+) -> None:
+    """Offer nearby events for a post and add it to the chosen one for good.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    :param frozen_now: Fixture that fixes the current time.
+    """
+    ids = _two_source_event(session_factory)
+    with session_factory() as session:
+        short = add_item(session, session.get(Source, ids["second"]), "9", text="short")
+
+    candidates = api_client.get(f"/api/items/{ids['lone']}/event-candidates").json()
+    (candidate,) = candidates
+    assert candidate["item_ids"] == [ids["new"], ids["old"]]
+    assert candidate["similarity"] < 0.2
+
+    response = api_client.put(
+        f"/api/items/{ids['lone']}/event", json={"event_id": candidate["id"]}
+    )
+
+    assert response.status_code == 204
+    # The short post stands alone; the three others are one card.
+    short_card, card = _feed(api_client, group_events=True)["items"]
+    assert short_card["id"] == short.id
+    assert card["event"]["item_ids"] == [ids["new"], ids["lone"], ids["old"]]
+    with session_factory() as session:
+        rebuild_events(session, KEY, now=NOW)
+        session.commit()
+    assert len(_feed(api_client, group_events=True)["items"]) == 2
+    # A post in the event is not offered its own event again.
+    assert api_client.get(f"/api/items/{ids['lone']}/event-candidates").json() == []
+    assert api_client.get(f"/api/items/{short.id}/event-candidates").status_code == 409
+    assert api_client.put(f"/api/items/{short.id}/event", json={"event_id": 1}).status_code == 409
+    assert api_client.get("/api/items/999/event-candidates").status_code == 404
+
+
+def test_events_only_feed(api_client: TestClient, session_factory: sessionmaker[Session]) -> None:
+    """Show only events, one card each; posts in no event are left out.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    """
+    ids = _two_source_event(session_factory)
+
+    page = _feed(api_client, events_only=True)
+
+    assert [item["id"] for item in page["items"]] == [ids["new"]]
+    assert page["items"][0]["event"]["item_ids"] == [ids["new"], ids["old"]]
+    api_client.put(f"/api/items/{ids['new']}/state", json={"is_read": True})
+    unread = _feed(api_client, events_only=True, view="unread")
+    assert [item["id"] for item in unread["items"]] == [ids["old"]]

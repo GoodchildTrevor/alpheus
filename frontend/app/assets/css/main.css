@@ -1,0 +1,1438 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --border: #dfe2e7;
+  --text: #1c2026;
+  --muted: #667085;
+  --accent: #1f6feb;
+  --accent-soft: #e7f0ff;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --radius: 10px;
+  /* The brand bar and the active pills: the favicon blue, the same in both modes. */
+  --brand: #1f6feb;
+  --on-brand: #ffffff;
+  /* Kinds of posts: events (violet), saved (amber), put in a folder (green). */
+  --event-line: #7f77dd;
+  --event-soft: #eeedfe;
+  --event-text: #534ab7;
+  --saved-soft: #faeeda;
+  --saved-text: #633806;
+  --folder-soft: #eaf3de;
+  --folder-text: #27500a;
+}
+
+/* Dark colours: from the system setting unless the reader picked Light, or picked Dark
+   (data-theme on <html>, set by the theme switch). Keep the two dark blocks the same. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --brand: #1d5bc4;
+  --event-soft: #26215c;
+  --event-text: #afa9ec;
+  --saved-soft: #412402;
+  --saved-text: #fac775;
+  --folder-soft: #173404;
+  --folder-text: #c0dd97;
+  --bg: #101317;
+  --surface: #181c22;
+  --border: #2a3038;
+  --text: #e6e8eb;
+  --muted: #98a2b3;
+  --accent: #6ea8fe;
+  --accent-soft: #1b2a44;
+  --danger: #ff8a80;
+  --danger-soft: #3a1c1a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --brand: #1d5bc4;
+    --event-soft: #26215c;
+    --event-text: #afa9ec;
+    --saved-soft: #412402;
+    --saved-text: #fac775;
+    --folder-soft: #173404;
+    --folder-text: #c0dd97;
+    --bg: #101317;
+    --surface: #181c22;
+    --border: #2a3038;
+    --text: #e6e8eb;
+    --muted: #98a2b3;
+    --accent: #6ea8fe;
+    --accent-soft: #1b2a44;
+    --danger: #ff8a80;
+    --danger-soft: #3a1c1a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+a {
+  color: var(--accent);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+/* Layout */
+
+.layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 16px 12px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+
+/* The brand bar: the favicon blue with the logo and the unread count. */
+.sidebar__brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.sidebar__logo {
+  flex-shrink: 0;
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 45%);
+}
+
+.sidebar__name {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+/* Theme switch at the right end of the brand bar: Auto, Light, Dark. Where the bar is too
+   narrow (the desktop sidebar), it wraps to its own line instead of sticking out. */
+.theme-switch {
+  display: flex;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 18%);
+}
+
+.theme-switch__option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: rgb(255 255 255 / 75%);
+  cursor: pointer;
+}
+
+.theme-switch__option:hover {
+  color: var(--on-brand);
+}
+
+.theme-switch__option--on,
+.theme-switch__option--on:hover {
+  background: var(--on-brand);
+  color: var(--brand);
+}
+
+.theme-switch__option svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Touch screens: small buttons grow to finger size (about 40 px). */
+@media (pointer: coarse) {
+  .theme-switch__option {
+    width: 40px;
+    height: 36px;
+  }
+
+  .theme-switch__option svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+.sidebar__unread {
+  padding: 1px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--on-brand);
+  color: var(--brand);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.sidebar__unread:hover {
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 55%);
+}
+
+.sidebar__section {
+  margin-bottom: 16px;
+}
+
+.sidebar__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sidebar__empty {
+  margin: 4px 8px;
+  color: var(--muted);
+}
+
+.nav-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nav-row:hover {
+  background: var(--bg);
+}
+
+.nav-row--active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.nav-row--check {
+  cursor: default;
+}
+
+/* Platform heading inside the list of sources; a click filters the feed by the platform. */
+.nav-row--group {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Platform heading with its "+": the "+" opens the add-by-link field under the heading. */
+.sidebar__group-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.sidebar__group-head .nav-row--group {
+  margin-top: 0;
+}
+
+.add-button {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  margin-right: 4px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.add-button:hover,
+.add-button--open {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+@media (pointer: coarse) {
+  .add-button {
+    width: 36px;
+    height: 36px;
+    font-size: 20px;
+  }
+}
+
+.add-source {
+  margin: 4px 4px 8px 12px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.add-source__field {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  resize: vertical;
+}
+
+.add-source__field:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.add-source__hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.add-source__button {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.add-source__button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.add-source__result,
+.add-source__note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Green of the "folder" colour: the same ramp means "done, kept". */
+.add-source__result--ok {
+  color: var(--folder-text);
+}
+
+.add-source__result--bad {
+  color: var(--danger);
+}
+
+.add-source__note {
+  color: var(--muted);
+}
+
+.sidebar__filter {
+  width: 100%;
+  margin: 4px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.nav-row__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Unread counts are pills: soft blue, filled blue on the open row. */
+.nav-row__count {
+  flex-shrink: 0;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-row--active .nav-row__count {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.nav-row__warning {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+/* Feed */
+
+.feed {
+  width: 100%;
+  max-width: 840px;
+  margin: 0 auto;
+  padding: 16px 20px 48px;
+}
+
+.feed__head {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.feed__title {
+  margin: 0;
+  font-size: 22px;
+  overflow-wrap: anywhere;
+}
+
+/* "All · Unread · Saved" as pills: soft blue, the chosen one filled. */
+.view-tabs {
+  display: inline-flex;
+  justify-self: start;
+  gap: 6px;
+}
+
+.view-tabs__tab {
+  padding: 4px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.view-tabs__tab:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.view-tabs__tab--active {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.feed__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Under the title: the folders of the open channel, or the channels of the open folder. */
+.feed__context {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.channel-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.channel-header__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.channel-header__link {
+  font-weight: 600;
+}
+
+.channel-header__error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.channel-header__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+/* Wrapper of the feed switches: invisible to the layout on wide screens; on phones it is
+   moved into the menu. */
+.feed__settings {
+  display: contents;
+}
+
+.feed__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.feed__more {
+  display: flex;
+  justify-content: center;
+  min-height: 40px;
+  padding: 12px 0;
+  color: var(--muted);
+}
+
+/* The box at the end of a fully loaded feed: why it ends and what can come next. */
+.feed-end {
+  margin-top: 12px;
+  padding: 16px 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--muted);
+  text-align: center;
+}
+
+.feed-end__text {
+  margin: 0 0 10px;
+  line-height: 1.5;
+}
+
+.feed-end__text .icon {
+  vertical-align: -3px;
+}
+
+.feed-end__text--error {
+  color: var(--danger);
+}
+
+.feed-end__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.feed-end__older {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.feed-end__hint {
+  margin: 8px 0 0;
+  font-size: 0.85em;
+}
+
+@media (pointer: coarse) {
+  .feed-end__actions .button {
+    min-height: 40px;
+  }
+}
+
+.search {
+  display: flex;
+  gap: 8px;
+}
+
+.search__input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.button {
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.to-top {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 20;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+  color: var(--accent);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.to-top:hover {
+  border-color: var(--accent);
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.notice {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.notice--error {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* Post card */
+
+.card {
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.card--read {
+  opacity: 0.72;
+}
+
+/* A post that stands for an event (several channels about one thing). */
+.card--event {
+  border-color: var(--event-line);
+}
+
+.card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.card__source {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The channel name is a button that opens the channel; it looks like the plain name. */
+.card__source--link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ch-text, inherit);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.card__source--link:hover,
+.card__source--link:focus-visible {
+  text-decoration: underline;
+}
+
+/* The folders of the post's channel: a quiet pill that opens the folder. It shrinks with the
+   channel name, so on a phone both are cut with "…" and the header stays one line. */
+.card__channel-folder {
+  display: inline-flex;
+  flex-shrink: 1;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 40%;
+  padding: 1px 8px 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.card__channel-folder:hover,
+.card__channel-folder:focus-visible {
+  border-color: var(--muted);
+  color: var(--text);
+}
+
+.card__channel-folder .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.card__channel-folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card__author {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.card__time {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.badge--ad {
+  background: var(--danger-soft);
+  color: var(--danger);
+  cursor: help;
+}
+
+.badge--saved {
+  background: var(--saved-soft);
+  color: var(--saved-text);
+}
+
+.badge--folder {
+  max-width: 30%;
+  overflow: hidden;
+  background: var(--folder-soft);
+  color: var(--folder-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.badge--muted {
+  max-width: 40%;
+  overflow: hidden;
+  background: var(--border);
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.muted-words__summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted-words__list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.muted-words__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 13px;
+}
+
+.muted-words__phrase {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.muted-words__count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.muted-words__error {
+  margin: 4px 0 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.card__text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.card__text--folded {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 12;
+  line-clamp: 12;
+}
+
+/* Image previews: a grid of up to four; a single image is shown larger. */
+.card__previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.card__previews img {
+  display: block;
+  width: 100%;
+  height: 150px;
+  border-radius: 6px;
+  background: var(--bg);
+  object-fit: cover;
+}
+
+.card__previews--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.card__previews--single img {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 360px;
+}
+
+.card__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card__attachments li {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.card__event {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--event-line);
+  border-radius: 4px;
+  background: var(--event-soft);
+}
+
+.card__event-title {
+  margin: 0;
+  color: var(--event-text);
+  font-weight: 600;
+}
+
+.card__event-meta {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.card__event-posts {
+  margin-top: 10px;
+}
+
+.event-posts {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event-post {
+  padding: 8px 0 8px 12px;
+  border-left: 2px solid var(--border);
+}
+
+.event-post + .event-post {
+  margin-top: 6px;
+}
+
+.event-post__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.event-post__text {
+  display: -webkit-box;
+  margin: 4px 0;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+}
+
+/* The post the keys act on: a blue ring around the card. */
+.card--current {
+  box-shadow: 0 0 0 2px var(--brand);
+}
+
+.keys-help {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.keys-help__title {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.keys-help__list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.keys-help__list dt {
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+}
+
+.keys-help__list dd {
+  margin: 0;
+}
+
+.keys-help__note {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.card__event-action {
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+.event-post__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.card__event-menu {
+  min-width: 280px;
+  max-width: min(420px, 90vw);
+}
+
+.event-post__note {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+.card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+/* Line icons (components/AppIcon.vue). */
+.icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon--filled {
+  fill: currentColor;
+}
+
+/* Wide screens: card actions are text links; the icons and the "More" button are phone-only,
+   and the rarer actions stand in the row as before. */
+.card__action .icon,
+.card__more-toggle {
+  display: none;
+}
+
+.card__more {
+  display: contents;
+}
+
+/* Folder picker of a card: a native <details> pop-up under the "Folders" link. */
+.card__folders {
+  position: relative;
+}
+
+.card__folders summary {
+  list-style: none;
+}
+
+.card__folders summary::-webkit-details-marker {
+  display: none;
+}
+
+.card__folder-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 220px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
+}
+
+.folder-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Folder tree: an arrow before a folder shows or hides its channels under it. */
+.folder-tree__row {
+  display: flex;
+  align-items: center;
+}
+
+.folder-tree__row .nav-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-tree__toggle {
+  flex: none;
+  width: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* A folder without channels keeps the space of the arrow, so the names stay in line. */
+.folder-tree__toggle--empty {
+  visibility: hidden;
+}
+
+.nav-row--child {
+  padding-left: 36px;
+}
+
+.collector-status {
+  margin: 16px 8px 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.collector-status__title {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.collector-status__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 0;
+}
+
+.collector-status__row--failing {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.sidebar__hint {
+  margin: 2px 8px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Drop targets while a channel is dragged over them. */
+.folder-tree__row--drop,
+.sidebar__section--drop {
+  border-radius: 6px;
+  background: var(--accent-soft);
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.folder-row .sidebar__filter {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Narrow screens: the sidebar moves above the feed. */
+
+/* --- Phone layout ------------------------------------------------------------------------ */
+/* Below 760 px (keep it the same as composables/useNarrowScreen.ts) a thin blue bar sits on
+   top of the feed, the sidebar slides in from the left as a menu, search opens from the bar,
+   the feed switches live in the menu and card actions are finger-sized icons. */
+.phone-bar,
+.sidebar__close,
+.sidebar__settings {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .phone-bar {
+    position: sticky;
+    z-index: 20;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--brand);
+    color: var(--on-brand);
+  }
+
+  .phone-bar__button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 18%);
+    color: var(--on-brand);
+    cursor: pointer;
+  }
+
+  .phone-bar__button--on {
+    background: var(--on-brand);
+    color: var(--brand);
+  }
+
+  .phone-bar__name {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .phone-bar__search {
+    margin-left: auto;
+  }
+
+  .sidebar {
+    position: fixed;
+    z-index: 40;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(340px, 88vw);
+    height: 100dvh;
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease, visibility 0.2s;
+  }
+
+  .sidebar--open {
+    visibility: visible;
+    transform: none;
+  }
+
+  .menu-backdrop {
+    position: fixed;
+    z-index: 30;
+    inset: 0;
+    background: rgb(0 0 0 / 40%);
+  }
+
+  /* The top bar shows the unread count already. */
+  .sidebar .sidebar__unread {
+    display: none;
+  }
+
+  .sidebar__close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 18%);
+    color: var(--on-brand);
+    cursor: pointer;
+  }
+
+  .sidebar__settings {
+    display: block;
+  }
+
+  .feed__settings {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 8px;
+  }
+
+  .feed__settings .feed__switch {
+    min-height: 36px;
+  }
+
+  .search {
+    display: none;
+  }
+
+  .search--open {
+    display: flex;
+  }
+
+  /* No keyboard on a phone. */
+  .feed__keys {
+    display: none;
+  }
+
+  .feed {
+    padding: 12px 12px 40px;
+  }
+
+  .card__actions {
+    justify-content: space-between;
+    gap: 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+
+  .card__action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    height: 40px;
+    border-radius: 8px;
+    color: var(--muted);
+  }
+
+  .card__action--on {
+    color: var(--accent);
+  }
+
+  .card__action .icon {
+    display: block;
+  }
+
+  .card__more-toggle {
+    display: inline-flex;
+  }
+
+  /* Labels stay for screen readers and the title tooltip; only the icon shows. */
+  .card__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .card__more {
+    display: none;
+    flex-basis: 100%;
+    gap: 20px;
+    padding: 8px 4px 2px;
+  }
+
+  .card__more--open {
+    display: flex;
+  }
+}
+
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}
+
+/* --- Channel colours -------------------------------------------------------------------- */
+/* Each channel gets one of these ramps by its id (utils/channels.ts). The roles below pick
+   the stops, and the dark scheme picks other stops of the same ramp. */
+.hue-0 { --ch-100: #b5d4f4; --ch-200: #85b7eb; --ch-400: #378add; --ch-600: #185fa5; --ch-800: #0c447c; }
+.hue-1 { --ch-100: #9fe1cb; --ch-200: #5dcaa5; --ch-400: #1d9e75; --ch-600: #0f6e56; --ch-800: #085041; }
+.hue-2 { --ch-100: #c0dd97; --ch-200: #97c459; --ch-400: #639922; --ch-600: #3b6d11; --ch-800: #27500a; }
+.hue-3 { --ch-100: #cffafe; --ch-200: #67e8f9; --ch-400: #06b6d4; --ch-600: #0e7490; --ch-800: #155e75; }
+.hue-4 { --ch-100: #ffedd5; --ch-200: #fdba74; --ch-400: #f97316; --ch-600: #ea580c; --ch-800: #c2410c; }
+.hue-5 { --ch-100: #f4c0d1; --ch-200: #ed93b1; --ch-400: #d4537e; --ch-600: #993556; --ch-800: #72243e; }
+.hue-6 { --ch-100: #cecbf6; --ch-200: #afa9ec; --ch-400: #7f77dd; --ch-600: #534ab7; --ch-800: #3c3489; }
+
+[class*='hue-'] {
+  --ch-soft: var(--ch-100);
+  --ch-strong: var(--ch-800);
+  --ch-text: var(--ch-600);
+}
+
+:root[data-theme='dark'] [class*='hue-'] {
+  --ch-soft: var(--ch-800);
+  --ch-strong: var(--ch-100);
+  --ch-text: var(--ch-200);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [class*='hue-'] {
+    --ch-soft: var(--ch-800);
+    --ch-strong: var(--ch-100);
+    --ch-text: var(--ch-200);
+  }
+}
+
+/* Round initials of a channel, in its colour. */
+.channel-avatar {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--ch-soft);
+  color: var(--ch-strong);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.channel-avatar--small {
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+}
+
+.channel-avatar--large {
+  width: 40px;
+  height: 40px;
+  font-size: 15px;
+}
+
+/* Unread post: a blue dot on the avatar's corner. */
+.channel-avatar--unread::after {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--brand);
+  content: '';
+}

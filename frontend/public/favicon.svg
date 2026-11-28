@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Alpheus, a Greek river: the letter alpha over a wave, on the accent colour of the
+       interface. Option 8 of the favicon drafts. -->
+  <rect width="64" height="64" rx="14" fill="#1f6feb"/>
+  <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <path transform="translate(8 -3) scale(.75)" stroke-width="7.5"
+          d="M45 19c-3 14-7 27-16 27-7 0-12-6-12-13s5-13 12-13c9 0 12 14 17 26"/>
+    <path stroke-width="5" d="M12 47q5 -6 10 0t10 0t10 0t10 0"/>
+  </g>
+</svg>

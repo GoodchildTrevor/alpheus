@@ -1,0 +1,5 @@
+# Keep Unix line endings everywhere: the code also runs in Linux containers.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary

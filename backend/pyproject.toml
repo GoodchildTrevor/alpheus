@@ -1,0 +1,53 @@
+[project]
+name = "alpheus"
+version = "0.1.0"
+description = "Personal news feed: collects posts from Telegram (later VK and LinkedIn) into one feed."
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "sqlalchemy>=2.0.30",
+    "psycopg[binary]>=3.2",
+    "telethon>=1.36,<2",
+    # Telethon needs python-socks to connect through a SOCKS or HTTP proxy.
+    "python-socks[asyncio]>=2.4",
+    # HTTP client of the VK collector; FastAPI's TestClient needs it too.
+    "httpx>=0.27",
+    # Keys in the operating system's credential store (Windows Credential Manager).
+    # Without a usable store (Docker) the keys come from environment variables.
+    "keyring>=24",
+    # Lemmas for word-based matching of posts (Russian dictionaries come with it).
+    "pymorphy3>=2.0",
+    # Finds the current port of a local proxy app (ALPHEUS_TELEGRAM_PROXY_PROCESS).
+    "psutil>=5.9",
+    # Vector arithmetic of the events grouping.
+    "numpy>=1.26",
+]
+
+[project.scripts]
+alpheus = "alpheus.cli:main"
+
+[dependency-groups]
+dev = [
+    # 7.4 is the version in the shared Anaconda Python; the tests pass on it.
+    "pytest>=7.4",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["alpheus"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

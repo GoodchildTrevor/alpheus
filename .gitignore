@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+.nuxt/
+.output/
+dist/
+
+# Local data and secrets: the Telegram session file gives full access to the account
+.env
+data/
+*.session
+*.session-journal
+
+# IDE
+.idea/
+.vscode/
+
+# Claude Code: working notes and local settings
+.claude/handoff/
+.claude/settings.local.json
