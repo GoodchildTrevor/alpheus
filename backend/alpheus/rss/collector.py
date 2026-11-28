@@ -158,7 +158,10 @@ async def _collect_sources(
             collected += 1
         except Exception as err:
             # Worker-loop boundary: one broken site must not stop the other feeds.
-            logger.warning("Collection of RSS source %d failed: %s", source_id, err)
+            # The type is logged too: a timeout has an empty message.
+            logger.warning(
+                "Collection of RSS source %d failed: %s: %s", source_id, type(err).__name__, err
+            )
             record_source_error(session_factory, source_id, err)
         await asyncio.sleep(config.RSS_SOURCE_PAUSE_SECONDS)
     return added_total, collected
