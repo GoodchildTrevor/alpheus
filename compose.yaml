@@ -1,0 +1,77 @@
+# Alpheus on one small server (1 vCPU, 1 GB RAM).
+#   docker compose build          # on the PC
+#   docker compose up -d          # on the server, next to .env (mode 600)
+# Only Caddy publishes ports; the API is reachable only through Caddy and its password.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    build:
+      context: .
+      target: app
+    image: alpheus-app:${ALPHEUS_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - alpheus-data:/data
+    mem_limit: 200m
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/status', timeout=5)"
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    logging: *logging
+
+  collector:
+    image: alpheus-app:${ALPHEUS_TAG:-latest}
+    command: ["python", "-m", "alpheus.cli", "collect"]
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - alpheus-data:/data
+    mem_limit: 300m
+    depends_on:
+      # The API creates the database tables first; two processes creating them at once
+      # could collide on a new database.
+      api:
+        condition: service_healthy
+    logging: *logging
+
+  web:
+    build:
+      context: .
+      target: web
+    image: alpheus-web:${ALPHEUS_TAG:-latest}
+    restart: unless-stopped
+    # Only what Caddy needs; the other secrets of .env stay out of this container.
+    environment:
+      ALPHEUS_DOMAIN: ${ALPHEUS_DOMAIN:?set ALPHEUS_DOMAIN in .env}
+      ALPHEUS_WEB_USER: ${ALPHEUS_WEB_USER:?set ALPHEUS_WEB_USER in .env}
+      ALPHEUS_WEB_PASSWORD_HASH: ${ALPHEUS_WEB_PASSWORD_HASH:?set ALPHEUS_WEB_PASSWORD_HASH in .env}
+    ports:
+      - "80:80"
+      - "8443:8443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: 100m
+    depends_on:
+      - api
+    logging: *logging
+
+volumes:
+  # Database, media and telegram.session.
+  alpheus-data:
+  # Caddy's certificates; losing them only means a new certificate.
+  caddy-data:
+  caddy-config:

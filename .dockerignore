@@ -1,0 +1,24 @@
+# Keep secrets, local data and build output out of the image build context.
+.git
+.gitignore
+.gitattributes
+.claude
+.idea
+.vscode
+.env
+**/*.session
+**/*.session-journal
+docs
+README.md
+
+backend/data
+backend/tests
+backend/**/__pycache__
+backend/**/*.py[cod]
+backend/.pytest_cache
+backend/.ruff_cache
+
+frontend/node_modules
+frontend/.nuxt
+frontend/.output
+frontend/dist
