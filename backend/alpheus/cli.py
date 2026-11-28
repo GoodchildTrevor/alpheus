@@ -74,6 +74,15 @@ def build_parser() -> argparse.ArgumentParser:
     cleanup.add_argument(
         "--dry-run", action="store_true", help="only count what would be deleted"
     )
+    export = commands.add_parser(
+        "export-settings",
+        help="write sources, folders, muted words and saved posts to a JSON file",
+    )
+    export.add_argument("file", type=Path, help="JSON file to write")
+    import_ = commands.add_parser(
+        "import-settings", help="add the settings of an export-settings file to this database"
+    )
+    import_.add_argument("file", type=Path, help="JSON file from export-settings")
     return parser
 
 
@@ -288,6 +297,34 @@ def _run_command(args: argparse.Namespace, settings: Settings) -> int:
         print(f"{verb} {len(result.sources)} switched-off sources without posts")
         for title in result.sources:
             print(f"  {title}")
+        return 0
+
+    if args.command == "export-settings":
+        from alpheus.settings_transfer import export_settings, write_settings_file
+
+        data = export_settings(create_session_factory(engine), settings.media_dir)
+        write_settings_file(data, args.file)
+        previews = sum(len(post["previews"]) for post in data["posts"])
+        # The result of the command, not log lines.
+        print(f"Wrote {args.file}")
+        print(f"Sources: {len(data['sources'])}, folders: {len(data['folders'])}, "
+              f"muted words: {len(data['muted'])}")
+        print(f"Saved or filed posts: {len(data['posts'])} with {previews} previews")
+        return 0
+
+    if args.command == "import-settings":
+        from alpheus.settings_transfer import import_settings, read_settings_file
+
+        result = import_settings(
+            create_session_factory(engine), read_settings_file(args.file), settings.media_dir
+        )
+        # The result of the command, not log lines.
+        print(f"Added sources: {result.sources}, folders: {result.folders}, "
+              f"channels in folders: {result.folder_sources}")
+        print(f"Added muted words: {result.muted}, events-off marks: {result.events_off}")
+        print(f"Added posts: {result.posts}, previews: {result.previews}")
+        for line in result.skipped:
+            print(f"  skipped {line}")
         return 0
 
     if args.command == "events-update":

@@ -39,3 +39,7 @@ class VkApiError(AlpheusError):
         """
         super().__init__(f"VK API error {code}: {message}")
         self.code = code
+
+
+class SettingsTransferError(AlpheusError):
+    """A settings file cannot be read or is not an Alpheus settings file."""

@@ -119,6 +119,11 @@ CLEANUP_INTERVAL_SECONDS = 24 * 3600
 # collection reads (VK_WALL_PAGE_SIZE).
 MIN_BACKFILL_LIMIT = 1
 MAX_BACKFILL_LIMIT = 50
+
+# Settings file of export-settings / import-settings (moving to another database).
+# Marker and version written into the file; import refuses other files and newer versions.
+TRANSFER_FORMAT = "alpheus-settings"
+TRANSFER_FORMAT_VERSION = 1
 # The pause is measured on the wall clock in steps of this length, so a computer that slept
 # through the time for a cleanup runs it soon after waking.
 CLEANUP_CHECK_SECONDS = 3600
