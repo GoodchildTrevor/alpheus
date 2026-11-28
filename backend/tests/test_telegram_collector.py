@@ -15,9 +15,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from telethon.errors import UnauthorizedError
 from telethon.tl.types import PeerChannel
 
-from alpheus import config, loop_timing
-from alpheus.models import FeedItem, Source
-from alpheus.source_links import add_telegram_channel
+from alpheus import config
+from alpheus.collection import loop_timing
+from alpheus.db.models import FeedItem, Source
+from alpheus.sources.links import add_telegram_channel
 from alpheus.telegram import collector
 
 

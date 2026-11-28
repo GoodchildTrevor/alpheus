@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from alpheus import config, secret_store
-from alpheus.db import create_db_engine, create_session_factory, init_db
+from alpheus.db.engine import create_db_engine, create_session_factory, init_db
 from alpheus.exceptions import AlpheusError, ConfigError
 from alpheus.logging_setup import configure_logging
 from alpheus.settings import Settings, load_settings
@@ -251,7 +251,7 @@ def _run_command(args: argparse.Namespace, settings: Settings) -> int:
     """
     if args.command == "embeddings-check":
         # Needs no database, so it runs before the tables are touched.
-        from alpheus.embeddings import check_embeddings
+        from alpheus.events.embeddings import check_embeddings
 
         settings = with_embeddings_key(settings)
         size, same, other = asyncio.run(check_embeddings(settings))
@@ -268,7 +268,7 @@ def _run_command(args: argparse.Namespace, settings: Settings) -> int:
         return 0
 
     if args.command == "ads-scan":
-        from alpheus.ads import scan_all_items
+        from alpheus.feed.ads import scan_all_items
 
         with create_session_factory(engine)() as session:
             counts, checked = scan_all_items(session)
@@ -280,7 +280,7 @@ def _run_command(args: argparse.Namespace, settings: Settings) -> int:
         return 0
 
     if args.command == "cleanup":
-        from alpheus.cleanup import clean_up
+        from alpheus.maintenance.cleanup import clean_up
 
         keep_days = args.days if args.days is not None else settings.keep_days
         if keep_days is None:
@@ -300,7 +300,7 @@ def _run_command(args: argparse.Namespace, settings: Settings) -> int:
         return 0
 
     if args.command == "export-settings":
-        from alpheus.settings_transfer import export_settings, write_settings_file
+        from alpheus.maintenance.transfer import export_settings, write_settings_file
 
         data = export_settings(create_session_factory(engine), settings.media_dir)
         write_settings_file(data, args.file)
@@ -313,7 +313,7 @@ def _run_command(args: argparse.Namespace, settings: Settings) -> int:
         return 0
 
     if args.command == "import-settings":
-        from alpheus.settings_transfer import import_settings, read_settings_file
+        from alpheus.maintenance.transfer import import_settings, read_settings_file
 
         result = import_settings(
             create_session_factory(engine), read_settings_file(args.file), settings.media_dir
@@ -328,7 +328,7 @@ def _run_command(args: argparse.Namespace, settings: Settings) -> int:
         return 0
 
     if args.command == "events-update":
-        from alpheus.events import update_events
+        from alpheus.events.grouping import update_events
 
         settings = with_embeddings_key(settings)
         result = asyncio.run(update_events(settings, create_session_factory(engine)))
@@ -360,7 +360,7 @@ def _run_command(args: argparse.Namespace, settings: Settings) -> int:
             print(f"{result.outcome}: {result.title or result.ref}")
         return 0
 
-    from alpheus.runner import run_collectors, run_sync
+    from alpheus.collection.runner import run_collectors, run_sync
 
     settings, platforms = select_platforms(settings, args.only)
     session_factory = create_session_factory(engine)

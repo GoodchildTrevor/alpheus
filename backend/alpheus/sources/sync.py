@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.models import Source
+from alpheus.db.models import Source
 
 logger = logging.getLogger(__name__)
 

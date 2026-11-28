@@ -6,7 +6,7 @@ from factories import add_item, add_source
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from alpheus.models import AdFlag, Source
+from alpheus.db.models import AdFlag, Source
 
 
 def _texts(response_json: dict) -> list[str]:

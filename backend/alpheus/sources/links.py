@@ -21,10 +21,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
+from alpheus.db.models import Source
 from alpheus.exceptions import AlpheusError
-from alpheus.models import Source
 from alpheus.rss.feeds import FeedError, find_feed, open_http
-from alpheus.source_sync import AddOutcome, RemoteSource, add_platform_source
+from alpheus.sources.sync import AddOutcome, RemoteSource, add_platform_source
 from alpheus.vk import collector as vk_collector
 from alpheus.vk.client import VkClient
 

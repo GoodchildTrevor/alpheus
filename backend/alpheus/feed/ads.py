@@ -10,7 +10,7 @@ from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.orm import Session
 
 from alpheus import config
-from alpheus.models import AdFlag, FeedItem
+from alpheus.db.models import AdFlag, FeedItem
 
 _RULES = tuple(
     (name, re.compile(pattern, re.IGNORECASE | re.MULTILINE))

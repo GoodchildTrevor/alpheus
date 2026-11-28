@@ -6,8 +6,8 @@ from factories import BASE_TIME, add_source
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from alpheus.ingest import NormalizedItem, store_items
-from alpheus.models import FeedItem
+from alpheus.collection.ingest import NormalizedItem, store_items
+from alpheus.db.models import FeedItem
 
 
 def _item(external_id: str) -> NormalizedItem:

@@ -16,8 +16,8 @@ from telethon.errors import FloodWaitError
 
 from alpheus import config
 from alpheus.api.app import create_app
-from alpheus.models import FeedItem
-from alpheus.previews import vk_previews
+from alpheus.db.models import FeedItem
+from alpheus.feed.previews import vk_previews
 from alpheus.telegram.media import download_previews, pick_preview_size, preview_path
 from alpheus.telegram.normalize import normalize_messages
 from alpheus.vk.images import download_vk_image

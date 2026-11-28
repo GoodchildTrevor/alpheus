@@ -10,7 +10,7 @@ from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
-from alpheus.models import Base, Event, EventItem
+from alpheus.db.models import Base, Event, EventItem
 
 logger = logging.getLogger(__name__)
 

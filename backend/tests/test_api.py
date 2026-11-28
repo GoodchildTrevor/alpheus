@@ -9,7 +9,7 @@ from factories import add_item, add_source
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from alpheus.feed_query import decode_cursor, encode_cursor
+from alpheus.feed.query import decode_cursor, encode_cursor
 
 
 def _texts(response_json: dict) -> list[str]:

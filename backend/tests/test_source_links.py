@@ -12,8 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.models import Source
-from alpheus.source_links import SourceLinkError, parse_link
+from alpheus.db.models import Source
+from alpheus.sources.links import SourceLinkError, parse_link
 
 
 @pytest.mark.parametrize(

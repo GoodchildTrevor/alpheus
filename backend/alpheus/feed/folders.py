@@ -13,10 +13,18 @@ from dataclasses import dataclass
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from alpheus.ads import not_ad_condition
-from alpheus.item_state import unread_condition
-from alpheus.models import AdFlag, FeedItem, FeedItemState, Folder, FolderItem, FolderSource, Source
-from alpheus.mute_service import not_muted_condition
+from alpheus.db.models import (
+    AdFlag,
+    FeedItem,
+    FeedItemState,
+    Folder,
+    FolderItem,
+    FolderSource,
+    Source,
+)
+from alpheus.feed.ads import not_ad_condition
+from alpheus.feed.item_state import unread_condition
+from alpheus.feed.muting import not_muted_condition
 
 
 class FolderNameTakenError(ValueError):

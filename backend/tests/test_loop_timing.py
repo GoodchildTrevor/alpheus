@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from alpheus import loop_timing
+from alpheus.collection import loop_timing
 
 
 def test_pause_runs_the_check_every_step(fake_clock: list[float], monkeypatch: pytest.MonkeyPatch) -> None:

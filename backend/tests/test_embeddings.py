@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from alpheus import config
-from alpheus.embeddings import (
+from alpheus.events.embeddings import (
     EmbeddingsClient,
     check_embeddings,
     cosine_similarity,

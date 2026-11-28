@@ -6,7 +6,7 @@ from pathlib import Path
 
 from sqlalchemy import text
 
-from alpheus.db import create_db_engine
+from alpheus.db.engine import create_db_engine
 
 
 def test_sqlite_file_uses_write_ahead_log(tmp_path: Path) -> None:

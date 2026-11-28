@@ -13,9 +13,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from alpheus import config
-from alpheus.db import create_session_factory, init_db
-from alpheus.exceptions import SettingsTransferError
-from alpheus.models import (
+from alpheus.db.engine import create_session_factory, init_db
+from alpheus.db.models import (
     EventsOffSource,
     FeedItem,
     FeedItemState,
@@ -25,7 +24,8 @@ from alpheus.models import (
     MutedWord,
     Source,
 )
-from alpheus.settings_transfer import (
+from alpheus.exceptions import SettingsTransferError
+from alpheus.maintenance.transfer import (
     export_settings,
     import_settings,
     read_settings_file,

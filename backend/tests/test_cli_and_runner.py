@@ -9,7 +9,8 @@ from typing import Any
 
 import pytest
 
-from alpheus import cli, config, runner, secret_store
+from alpheus import cli, config, secret_store
+from alpheus.collection import runner
 from alpheus.exceptions import ConfigError
 from alpheus.settings import Settings, load_settings
 

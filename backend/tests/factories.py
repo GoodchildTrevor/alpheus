@@ -11,7 +11,7 @@ from keyring.errors import PasswordDeleteError
 from sqlalchemy.orm import Session
 
 from alpheus import config
-from alpheus.models import FeedItem, Source
+from alpheus.db.models import FeedItem, Source
 
 # Fixed "now" of the test data, so the tests do not depend on the clock.
 BASE_TIME = datetime(2026, 11, 24, 12, 0, tzinfo=UTC)

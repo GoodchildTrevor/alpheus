@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from alpheus import config
-from alpheus.ingest import NormalizedItem
+from alpheus.collection.ingest import NormalizedItem
 
 
 def build_post_url(owner_id: int, post_id: int) -> str:

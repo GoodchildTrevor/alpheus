@@ -11,7 +11,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from alpheus import config
-from alpheus.ingest import NormalizedItem
+from alpheus.collection.ingest import NormalizedItem
 
 
 def build_post_url(channel_id: str, handle: str | None, message_id: int) -> str:

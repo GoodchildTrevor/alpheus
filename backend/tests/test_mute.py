@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.search_index import index_missing
-from alpheus.source_service import source_stats
+from alpheus.feed.search import index_missing
+from alpheus.sources.service import source_stats
 
 DAY_MINUTES = 24 * 60
 

@@ -17,14 +17,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from alpheus import config, runner
+from alpheus import config
 from alpheus.api.app import create_app
-from alpheus.db import create_db_engine, init_db
-from alpheus.events import EventPost, _same_vector_size, rebuild_events
+from alpheus.collection import runner
+from alpheus.db.engine import create_db_engine, init_db
+from alpheus.db.models import Base, Event, FeedItemState, MutedItem
+from alpheus.events.grouping import EventPost, _same_vector_size, rebuild_events
 from alpheus.exceptions import ConfigError
-from alpheus.item_state import mark_items_read, set_item_state
-from alpheus.models import Base, Event, FeedItemState, MutedItem
-from alpheus.search_index import index_missing
+from alpheus.feed.item_state import mark_items_read, set_item_state
+from alpheus.feed.search import index_missing
 from alpheus.settings import Settings
 from alpheus.telegram import client as telegram_client
 from alpheus.telegram import proxy_port

@@ -11,47 +11,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from alpheus import config
-from alpheus.ads import is_ad, set_ad_verdict
 from alpheus.api.deps import SessionDep
-from alpheus.events import (
-    EventSummary,
-    NotGroupableError,
-    event_candidates,
-    event_item_ids,
-    events_of_items,
-    events_off_source_ids,
-    link_item_to_event,
-    set_item_excluded,
-    set_source_events,
-)
-from alpheus.feed_query import (
-    FeedFilters,
-    FeedRow,
-    decode_cursor,
-    fetch_feed_page,
-    fetch_rows_by_ids,
-)
-from alpheus.folder_service import (
-    FolderNameTakenError,
-    FolderSummary,
-    add_item_to_folder,
-    add_source_to_folder,
-    create_folder,
-    delete_folder,
-    folder_ids_by_item,
-    folder_ids_by_source,
-    list_folder_summaries,
-    remove_item_from_folder,
-    remove_source_from_folder,
-    rename_folder,
-    summarize_folder,
-)
-from alpheus.item_state import mark_items_read, set_item_state
-from alpheus.models import FeedItem, Source
-from alpheus.mute_service import MutedWordError, add_muted, list_muted, muted_by, remove_muted
-from alpheus.older_posts import OlderPostsError, request_older, status_by_source
-from alpheus.previews import item_previews, vk_previews
-from alpheus.schemas import (
+from alpheus.api.schemas import (
     AdStateOut,
     AdVerdictIn,
     EventCandidateOut,
@@ -77,9 +38,48 @@ from alpheus.schemas import (
     SourceStatsOut,
     StatusOut,
 )
-from alpheus.status_service import list_status
-from alpheus.source_links import add_links
-from alpheus.source_service import (
+from alpheus.collection.status import list_status
+from alpheus.db.models import FeedItem, Source
+from alpheus.events.grouping import (
+    EventSummary,
+    NotGroupableError,
+    event_candidates,
+    event_item_ids,
+    events_of_items,
+    events_off_source_ids,
+    link_item_to_event,
+    set_item_excluded,
+    set_source_events,
+)
+from alpheus.feed.ads import is_ad, set_ad_verdict
+from alpheus.feed.folders import (
+    FolderNameTakenError,
+    FolderSummary,
+    add_item_to_folder,
+    add_source_to_folder,
+    create_folder,
+    delete_folder,
+    folder_ids_by_item,
+    folder_ids_by_source,
+    list_folder_summaries,
+    remove_item_from_folder,
+    remove_source_from_folder,
+    rename_folder,
+    summarize_folder,
+)
+from alpheus.feed.item_state import mark_items_read, set_item_state
+from alpheus.feed.muting import MutedWordError, add_muted, list_muted, muted_by, remove_muted
+from alpheus.feed.previews import item_previews, vk_previews
+from alpheus.feed.query import (
+    FeedFilters,
+    FeedRow,
+    decode_cursor,
+    fetch_feed_page,
+    fetch_rows_by_ids,
+)
+from alpheus.sources.links import add_links
+from alpheus.sources.older_posts import OlderPostsError, request_older, status_by_source
+from alpheus.sources.service import (
     count_unread,
     list_sources_with_unread,
     set_source_active,

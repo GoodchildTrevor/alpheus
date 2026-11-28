@@ -1,7 +1,7 @@
 """Muted words: posts that contain a word or phrase the reader muted are hidden like ads.
 
 A phrase matches a post when its lemmas follow each other in the post's lemma text (see
-:mod:`alpheus.search_index`), so every form of the words is muted: «розыгрыш» also hides
+:mod:`alpheus.feed.search`), so every form of the words is muted: «розыгрыш» also hides
 «розыгрыша» and «розыгрыши». Posts not indexed yet are never muted. The matches are kept in
 the ``muted_items`` table, so the feed only checks a list of ids.
 """
@@ -13,9 +13,9 @@ from collections.abc import Iterable
 from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.orm import Session
 
+from alpheus.db.models import FeedItem, MutedItem, MutedWord
 from alpheus.exceptions import AlpheusError
-from alpheus.models import FeedItem, MutedItem, MutedWord
-from alpheus.search_index import lemma_text, match_muted
+from alpheus.feed.search import lemma_text, match_muted
 
 
 class MutedWordError(AlpheusError):

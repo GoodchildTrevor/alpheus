@@ -9,9 +9,9 @@ from factories import add_item, add_source
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from alpheus.ads import match_ad_rule, scan_all_items, set_ad_verdict, unmask_lookalikes
-from alpheus.ingest import NormalizedItem, store_items
-from alpheus.models import AdFlag
+from alpheus.collection.ingest import NormalizedItem, store_items
+from alpheus.db.models import AdFlag
+from alpheus.feed.ads import match_ad_rule, scan_all_items, set_ad_verdict, unmask_lookalikes
 
 
 @pytest.mark.parametrize(

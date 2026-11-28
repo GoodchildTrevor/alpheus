@@ -10,9 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.cleanup import clean_up
-from alpheus.exceptions import ConfigError
-from alpheus.models import (
+from alpheus.db.models import (
     Event,
     EventItem,
     FeedItem,
@@ -24,6 +22,8 @@ from alpheus.models import (
     OlderPostsRequest,
     Source,
 )
+from alpheus.exceptions import ConfigError
+from alpheus.maintenance.cleanup import clean_up
 from alpheus.settings import load_settings
 
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=UTC)

@@ -13,10 +13,10 @@ from test_telegram_collector import FakeTelegramClient, _add_channel, fake_chann
 from test_vk_collector import FakeVkClient
 
 from alpheus import config
-from alpheus.db_types import utc_now
+from alpheus.db.models import FeedItem, OlderPostsRequest, Source
+from alpheus.db.types import utc_now
 from alpheus.exceptions import VkApiError
-from alpheus.models import FeedItem, OlderPostsRequest, Source
-from alpheus.older_posts import (
+from alpheus.sources.older_posts import (
     OlderPostsError,
     oldest_stored_id,
     pending_source_ids,

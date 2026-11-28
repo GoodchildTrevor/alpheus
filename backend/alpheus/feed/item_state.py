@@ -8,8 +8,8 @@ from sqlalchemy import ColumnElement, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
-from alpheus.db_types import utc_now
-from alpheus.models import FeedItem, FeedItemState
+from alpheus.db.models import FeedItem, FeedItemState
+from alpheus.db.types import utc_now
 
 
 def unread_condition() -> ColumnElement[bool]:

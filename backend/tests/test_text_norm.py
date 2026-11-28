@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("pymorphy3")
 
-from alpheus.text_norm import lemmatize  # noqa: E402
+from alpheus.feed.text_norm import lemmatize  # noqa: E402
 
 
 def test_word_forms_share_one_lemma() -> None:

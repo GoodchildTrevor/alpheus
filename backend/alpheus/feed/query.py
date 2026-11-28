@@ -9,14 +9,14 @@ from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from alpheus import config
-from alpheus.ads import not_ad_condition
+from alpheus.db.models import AdFlag, EventItem, FeedItem, FeedItemState, ItemSearchText, Source
 from alpheus.exceptions import ConfigError
-from alpheus.folder_service import folder_condition
-from alpheus.item_state import unread_condition
-from alpheus.models import AdFlag, EventItem, FeedItem, FeedItemState, ItemSearchText, Source
-from alpheus.mute_service import not_muted_condition
-from alpheus.search_index import plain_text
-from alpheus.text_norm import lemmatize
+from alpheus.feed.ads import not_ad_condition
+from alpheus.feed.folders import folder_condition
+from alpheus.feed.item_state import unread_condition
+from alpheus.feed.muting import not_muted_condition
+from alpheus.feed.search import plain_text
+from alpheus.feed.text_norm import lemmatize
 
 
 @dataclass(frozen=True)
@@ -176,7 +176,7 @@ def _term_condition(term: str) -> ColumnElement[bool]:
 def _search_condition(query: str) -> ColumnElement[bool]:
     """Match posts that contain every word of the search text in any form.
 
-    A post not indexed yet (see :mod:`alpheus.search_index`) is matched by its raw text.
+    A post not indexed yet (see :mod:`alpheus.feed.search`) is matched by its raw text.
 
     :param query: Search text, stripped and not empty.
     :return: Condition for a ``WHERE`` clause.

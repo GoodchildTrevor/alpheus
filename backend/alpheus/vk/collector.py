@@ -26,21 +26,21 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.db_types import utc_now
+from alpheus.collection.ingest import store_items
+from alpheus.collection.loop_timing import wait_interval
+from alpheus.collection.status import recorded_run
+from alpheus.db.models import FeedItem, Source
+from alpheus.db.types import utc_now
 from alpheus.exceptions import AlpheusError, VkApiError
-from alpheus.ingest import store_items
-from alpheus.loop_timing import wait_interval
-from alpheus.models import FeedItem, Source
-from alpheus.older_posts import finish_request, oldest_stored_id, pending_source_ids
 from alpheus.settings import Settings
-from alpheus.source_sync import (
+from alpheus.sources.older_posts import finish_request, oldest_stored_id, pending_source_ids
+from alpheus.sources.sync import (
     AddOutcome,
     RemoteSource,
     add_platform_source,
     record_source_error,
     sync_platform_sources,
 )
-from alpheus.status_service import recorded_run
 from alpheus.vk.client import VkClient, open_client
 from alpheus.vk.normalize import normalize_posts
 
@@ -97,7 +97,7 @@ async def sync_sources(client: VkClient, session_factory: sessionmaker[Session])
     """Bring the stored VK sources in line with the account's communities.
 
     A new community is stored switched off. Deleted and blocked communities are left
-    out. See :func:`alpheus.source_sync.sync_platform_sources` for the other rules.
+    out. See :func:`alpheus.sources.sync.sync_platform_sources` for the other rules.
 
     :param client: VK API client.
     :param session_factory: Factory of database sessions.

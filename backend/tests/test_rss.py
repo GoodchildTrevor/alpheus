@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.models import FeedItem, Source
+from alpheus.db.models import FeedItem, Source
 from alpheus.rss import collector
 from alpheus.rss.feeds import FeedError, find_feed, html_to_text, open_http, parse_feed
 

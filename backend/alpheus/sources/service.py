@@ -9,10 +9,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from alpheus import config
-from alpheus.ads import not_ad_condition
-from alpheus.item_state import unread_condition
-from alpheus.models import AdFlag, FeedItem, FeedItemState, Source
-from alpheus.mute_service import not_muted_condition
+from alpheus.db.models import AdFlag, FeedItem, FeedItemState, Source
+from alpheus.feed.ads import not_ad_condition
+from alpheus.feed.item_state import unread_condition
+from alpheus.feed.muting import not_muted_condition
 
 
 def list_sources_with_unread(session: Session) -> list[tuple[Source, int]]:

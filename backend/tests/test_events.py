@@ -15,8 +15,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from alpheus import config, events
-from alpheus.events import (
+from alpheus import config
+from alpheus.db.models import AdFlag, Event, EventItem, FeedItem, ItemEmbedding, Source
+from alpheus.events import grouping as events
+from alpheus.events.grouping import (
     EventPost,
     apply_links,
     group_posts,
@@ -24,7 +26,6 @@ from alpheus.events import (
     model_key,
     rebuild_events,
 )
-from alpheus.models import AdFlag, Event, EventItem, FeedItem, ItemEmbedding, Source
 from alpheus.settings import load_settings
 
 NOW = BASE_TIME + timedelta(hours=1)

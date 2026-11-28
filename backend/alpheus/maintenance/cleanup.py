@@ -21,9 +21,8 @@ from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.db_types import utc_now
-from alpheus.loop_timing import wait_interval
-from alpheus.models import (
+from alpheus.collection.loop_timing import wait_interval
+from alpheus.db.models import (
     AdFlag,
     Event,
     EventExcludedItem,
@@ -40,6 +39,7 @@ from alpheus.models import (
     OlderPostsRequest,
     Source,
 )
+from alpheus.db.types import utc_now
 from alpheus.settings import Settings
 
 logger = logging.getLogger(__name__)

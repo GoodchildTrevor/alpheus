@@ -17,14 +17,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
 from alpheus.api.routes import router
-from alpheus.db import create_db_engine, create_session_factory, init_db
-from alpheus.events import model_key
+from alpheus.db.engine import create_db_engine, create_session_factory, init_db
+from alpheus.events.grouping import model_key
 from alpheus.exceptions import ConfigError
+from alpheus.feed.muting import refresh_muted_items
+from alpheus.feed.search import index_missing
 from alpheus.logging_setup import configure_logging
-from alpheus.mute_service import refresh_muted_items
-from alpheus.search_index import index_missing
 from alpheus.settings import load_settings
-from alpheus.source_links import VkOpener
+from alpheus.sources.links import VkOpener
 from alpheus.telegram.proxy_port import current_proxy
 from alpheus.vk.client import VkClient, open_client
 

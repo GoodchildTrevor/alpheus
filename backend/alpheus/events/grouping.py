@@ -30,11 +30,8 @@ from sqlalchemy import Select, delete, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.ads import not_ad_condition
-from alpheus.db_types import utc_now
-from alpheus.embeddings import create_embeddings_client
-from alpheus.exceptions import AlpheusError
-from alpheus.models import (
+from alpheus.collection.status import recorded_run
+from alpheus.db.models import (
     AdFlag,
     Event,
     EventExcludedItem,
@@ -45,8 +42,11 @@ from alpheus.models import (
     ItemEmbedding,
     Source,
 )
+from alpheus.db.types import utc_now
+from alpheus.events.embeddings import create_embeddings_client
+from alpheus.exceptions import AlpheusError
+from alpheus.feed.ads import not_ad_condition
 from alpheus.settings import Settings
-from alpheus.status_service import recorded_run
 
 logger = logging.getLogger(__name__)
 

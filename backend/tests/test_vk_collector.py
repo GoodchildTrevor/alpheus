@@ -13,10 +13,11 @@ from factories import vk_post
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from alpheus import config, loop_timing
+from alpheus import config
+from alpheus.collection import loop_timing
+from alpheus.db.models import FeedItem, Source
 from alpheus.exceptions import VkApiError
-from alpheus.models import FeedItem, Source
-from alpheus.source_sync import AddOutcome
+from alpheus.sources.sync import AddOutcome
 from alpheus.vk import collector
 from alpheus.vk.collector import SkipReason
 

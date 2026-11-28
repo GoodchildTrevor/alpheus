@@ -14,9 +14,9 @@ from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
+from alpheus.db.models import FeedItem, ItemSearchText, MutedItem, MutedWord
 from alpheus.exceptions import ConfigError
-from alpheus.models import FeedItem, ItemSearchText, MutedItem, MutedWord
-from alpheus.text_norm import lemmatize
+from alpheus.feed.text_norm import lemmatize
 
 logger = logging.getLogger(__name__)
 

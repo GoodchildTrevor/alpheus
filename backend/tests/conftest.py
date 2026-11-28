@@ -13,9 +13,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from alpheus import loop_timing
 from alpheus.api.app import create_app
-from alpheus.db import create_session_factory, init_db
+from alpheus.collection import loop_timing
+from alpheus.db.engine import create_session_factory, init_db
 
 
 @pytest.fixture(autouse=True)

@@ -10,11 +10,11 @@ from collections.abc import Awaitable, Sequence
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.cleanup import run_cleanup_loop
-from alpheus.events import run_events_loop
+from alpheus.events.grouping import run_events_loop
 from alpheus.exceptions import AlpheusError
+from alpheus.feed.search import index_missing
+from alpheus.maintenance.cleanup import run_cleanup_loop
 from alpheus.rss import collector as rss_collector
-from alpheus.search_index import index_missing
 from alpheus.settings import Settings
 from alpheus.telegram import collector as telegram_collector
 from alpheus.vk import collector as vk_collector

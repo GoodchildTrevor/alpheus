@@ -13,9 +13,9 @@ from sqlalchemy import Integer, cast, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.db_types import utc_now
+from alpheus.db.models import FeedItem, OlderPostsRequest, Source
+from alpheus.db.types import utc_now
 from alpheus.exceptions import AlpheusError
-from alpheus.models import FeedItem, OlderPostsRequest, Source
 
 
 class OlderPostsError(AlpheusError):

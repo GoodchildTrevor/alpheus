@@ -11,10 +11,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.ingest import NormalizedItem, store_items
-from alpheus.models import CollectorStatus, ItemSearchText
-from alpheus.search_index import index_missing, lemma_text, plain_text
-from alpheus.status_service import recorded_run, summarize
+from alpheus.collection.ingest import NormalizedItem, store_items
+from alpheus.collection.status import recorded_run, summarize
+from alpheus.db.models import CollectorStatus, ItemSearchText
+from alpheus.feed.search import index_missing, lemma_text, plain_text
 
 HOUR = 3600
 

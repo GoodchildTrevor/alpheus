@@ -24,11 +24,8 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.db_types import utc_now
-from alpheus.exceptions import SettingsTransferError
-from alpheus.ingest import NormalizedItem, store_items
-from alpheus.item_state import set_item_state
-from alpheus.models import (
+from alpheus.collection.ingest import NormalizedItem, store_items
+from alpheus.db.models import (
     EventsOffSource,
     FeedItem,
     FeedItemState,
@@ -38,7 +35,10 @@ from alpheus.models import (
     MutedWord,
     Source,
 )
-from alpheus.mute_service import MutedWordError, add_muted
+from alpheus.db.types import utc_now
+from alpheus.exceptions import SettingsTransferError
+from alpheus.feed.item_state import set_item_state
+from alpheus.feed.muting import MutedWordError, add_muted
 
 logger = logging.getLogger(__name__)
 

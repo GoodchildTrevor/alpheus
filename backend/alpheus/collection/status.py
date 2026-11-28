@@ -12,8 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.db_types import utc_now
-from alpheus.models import CollectorStatus
+from alpheus.db.models import CollectorStatus
+from alpheus.db.types import utc_now
 
 logger = logging.getLogger(__name__)
 

@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from alpheus import config
-from alpheus.db_types import UtcDateTime, utc_now
+from alpheus.db.types import UtcDateTime, utc_now
 
 
 class Base(DeclarativeBase):

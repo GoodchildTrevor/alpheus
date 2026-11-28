@@ -16,10 +16,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from alpheus import config
-from alpheus.ads import flag_new_items
+from alpheus.db.models import FeedItem, Source
 from alpheus.exceptions import ConfigError
-from alpheus.models import FeedItem, Source
-from alpheus.search_index import index_items
+from alpheus.feed.ads import flag_new_items
+from alpheus.feed.search import index_items
 
 logger = logging.getLogger(__name__)
 
