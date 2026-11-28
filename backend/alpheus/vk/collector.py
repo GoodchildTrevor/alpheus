@@ -177,17 +177,22 @@ async def add_sources(
 
 
 async def collect_source(
-    client: VkClient, session_factory: sessionmaker[Session], source_id: int
+    client: VkClient,
+    session_factory: sessionmaker[Session],
+    source_id: int,
+    backfill_limit: int | None = None,
 ) -> int:
     """Load the new posts of one community and store them.
 
-    The first run takes one page of the newest posts. Later runs read pages, newest
+    The first run takes one page of the newest posts, ``backfill_limit`` posts long
+    (``config.VK_WALL_PAGE_SIZE`` when it is ``None``). Later runs read pages, newest
     first, until they reach a post that is not newer than the stored position, at most
     ``config.VK_WALL_MAX_PAGES`` pages.
 
     :param client: VK API client.
     :param session_factory: Factory of database sessions.
     :param source_id: Id of the VK source.
+    :param backfill_limit: Posts taken at the first run; ``None`` = the default.
     :return: Number of feed items added.
     :raises LookupError: If the source does not exist.
     :raises VkApiError: If VK answers with an error.
@@ -201,6 +206,8 @@ async def collect_source(
         last_seen_id = int(source.collect_cursor) if source.collect_cursor else None
 
     page_size = config.VK_WALL_PAGE_SIZE
+    if last_seen_id is None and backfill_limit:
+        page_size = min(backfill_limit, config.VK_WALL_PAGE_SIZE)
     posts: list[dict[str, Any]] = []
     for page_number in range(1 if last_seen_id is None else config.VK_WALL_MAX_PAGES):
         page = await client.get_wall(owner_id, count=page_size, offset=page_number * page_size)
@@ -323,20 +330,26 @@ async def collect_older_requests(client: VkClient, session_factory: sessionmaker
     return added_total
 
 
-async def _minute_check(client: VkClient, session_factory: sessionmaker[Session]) -> int:
+async def _minute_check(
+    client: VkClient, session_factory: sessionmaker[Session], backfill_limit: int | None
+) -> int:
     """Collect new communities, then older posts the reader asked for.
 
     :param client: VK API client.
     :param session_factory: Factory of database sessions.
+    :param backfill_limit: Posts taken from a new community; ``None`` = the default.
     :return: Number of posts added.
     :raises VkApiError: If VK rejects the token.
     """
-    added = await collect_new_sources(client, session_factory)
+    added = await collect_new_sources(client, session_factory, backfill_limit)
     return added + await collect_older_requests(client, session_factory)
 
 
 async def _collect_sources(
-    client: VkClient, session_factory: sessionmaker[Session], source_ids: list[int]
+    client: VkClient,
+    session_factory: sessionmaker[Session],
+    source_ids: list[int],
+    backfill_limit: int | None = None,
 ) -> tuple[int, int]:
     """Collect several sources one after another.
 
@@ -347,6 +360,8 @@ async def _collect_sources(
     :param client: VK API client.
     :param session_factory: Factory of database sessions.
     :param source_ids: Ids of the VK sources to collect.
+    :param backfill_limit: Posts taken from a never collected community; ``None`` = the
+        default.
     :return: Number of feed items added and number of sources collected without an error.
     :raises VkApiError: If VK rejects the token.
     """
@@ -354,7 +369,9 @@ async def _collect_sources(
     collected = 0
     for source_id in source_ids:
         try:
-            added_total += await collect_source(client, session_factory, source_id)
+            added_total += await collect_source(
+                client, session_factory, source_id, backfill_limit
+            )
             collected += 1
         except VkApiError as err:
             record_source_error(session_factory, source_id, err)
@@ -392,7 +409,10 @@ def _warn_if_over_budget(active_sources: int, interval_seconds: int) -> None:
 
 
 async def run_cycle(
-    client: VkClient, session_factory: sessionmaker[Session], interval_seconds: int
+    client: VkClient,
+    session_factory: sessionmaker[Session],
+    interval_seconds: int,
+    backfill_limit: int | None = None,
 ) -> int:
     """Run one full cycle: collect every switched-on community.
 
@@ -402,6 +422,8 @@ async def run_cycle(
     :param client: VK API client.
     :param session_factory: Factory of database sessions.
     :param interval_seconds: Pause between two full cycles; used for the budget warning.
+    :param backfill_limit: Posts taken from a never collected community; ``None`` = the
+        default.
     :return: Number of feed items added.
     :raises VkApiError: If VK rejects the token.
     :raises VkCycleError: If no source was collected although some are switched on.
@@ -416,7 +438,9 @@ async def run_cycle(
         )
     _warn_if_over_budget(len(source_ids), interval_seconds)
 
-    added_total, collected = await _collect_sources(client, session_factory, source_ids)
+    added_total, collected = await _collect_sources(
+        client, session_factory, source_ids, backfill_limit
+    )
     if source_ids and not collected:
         # Every community failed (VK unreachable, daily limit at the first call): the
         # cycle is a failure, so the sidebar does not show VK as healthy.
@@ -425,7 +449,11 @@ async def run_cycle(
     return added_total
 
 
-async def collect_new_sources(client: VkClient, session_factory: sessionmaker[Session]) -> int:
+async def collect_new_sources(
+    client: VkClient,
+    session_factory: sessionmaker[Session],
+    backfill_limit: int | None = None,
+) -> int:
     """Collect the sources that are switched on but were never collected.
 
     A source whose first collection failed is left to the full cycles, so a broken
@@ -433,6 +461,7 @@ async def collect_new_sources(client: VkClient, session_factory: sessionmaker[Se
 
     :param client: VK API client.
     :param session_factory: Factory of database sessions.
+    :param backfill_limit: Posts taken from each community; ``None`` = the default.
     :return: Number of feed items added.
     :raises VkApiError: If VK rejects the token.
     """
@@ -451,7 +480,7 @@ async def collect_new_sources(client: VkClient, session_factory: sessionmaker[Se
         )
     if not source_ids:
         return 0
-    added, _ = await _collect_sources(client, session_factory, source_ids)
+    added, _ = await _collect_sources(client, session_factory, source_ids, backfill_limit)
     logger.info("Collected %d newly switched-on VK sources: %d items", len(source_ids), added)
     return added
 
@@ -479,7 +508,9 @@ async def run_collector(
         :return: Number of new posts.
         """
         with recorded_run(session_factory, config.PLATFORM_VK, interval_seconds):
-            return await run_cycle(client, session_factory, interval_seconds)
+            return await run_cycle(
+                client, session_factory, interval_seconds, settings.backfill_limit
+            )
 
     async with open_client(settings) as client:
         if once:
@@ -491,7 +522,8 @@ async def run_collector(
                 interval_seconds,
                 config.VK_NEW_SOURCE_CHECK_SECONDS,
                 lambda: _run_loop_step(
-                    _minute_check(client, session_factory), "VK new-source check"
+                    _minute_check(client, session_factory, settings.backfill_limit),
+                    "VK new-source check",
                 ),
             )
 

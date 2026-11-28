@@ -463,7 +463,7 @@ def _run_endless(
     :param steps: List that receives the names of the steps that ran, in order.
     :raises StopLoop: After the last cycle; the caller expects it.
     """
-    settings = SimpleNamespace(vk_poll_interval_seconds=120)
+    settings = SimpleNamespace(vk_poll_interval_seconds=120, backfill_limit=None)
 
     @asynccontextmanager
     async def fake_open_client(_settings: Any) -> AsyncIterator[object]:
@@ -474,12 +474,15 @@ def _run_endless(
         """
         yield object()
 
-    async def fake_cycle(_client: Any, _session_factory: Any, _interval: int) -> int:
+    async def fake_cycle(
+        _client: Any, _session_factory: Any, _interval: int, _backfill_limit: int | None
+    ) -> int:
         """Record the cycle and raise its configured error.
 
         :param _client: Client, not used.
         :param _session_factory: Session factory, not used.
         :param _interval: Pause between cycles, not used.
+        :param _backfill_limit: First-collection depth, not used.
         :return: Number of items added, always 0.
         :raises Exception: The error configured for this cycle.
         """
@@ -489,11 +492,14 @@ def _run_endless(
             raise error
         return 0
 
-    async def fake_new_sources(_client: Any, _session_factory: Any) -> int:
+    async def fake_new_sources(
+        _client: Any, _session_factory: Any, _backfill_limit: int | None
+    ) -> int:
         """Record the check for newly switched-on sources.
 
         :param _client: Client, not used.
         :param _session_factory: Session factory, not used.
+        :param _backfill_limit: First-collection depth, not used.
         :return: Number of items added, always 0.
         """
         steps.append("new")
@@ -580,3 +586,24 @@ def test_warn_when_more_new_posts_than_the_pages_hold(
         asyncio.run(collector.collect_source(client, session_factory, source_id))
 
     assert "the older ones are skipped" in caplog.text
+
+
+def test_first_collection_follows_the_backfill_setting(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """Ask VK for ALPHEUS_BACKFILL_LIMIT posts at the first collection, full pages later.
+
+    :param session_factory: Session factory of the test database.
+    """
+    wall = [vk_post(1, "one"), vk_post(2, "two"), vk_post(3, "three")]
+    client = FakeVkClient([group(10, "News", "news")], {-10: wall})
+    asyncio.run(collector.sync_sources(client, session_factory))
+    source_id = sources_by_external_id(session_factory)["10"].id
+
+    first = asyncio.run(
+        collector.collect_source(client, session_factory, source_id, backfill_limit=2)
+    )
+    asyncio.run(collector.collect_source(client, session_factory, source_id, backfill_limit=2))
+
+    assert first == 2
+    assert [call["count"] for call in client.wall_calls] == [2, config.VK_WALL_PAGE_SIZE]

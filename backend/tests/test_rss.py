@@ -177,3 +177,21 @@ def test_site_link_is_added_and_shows_previews(
     item = api_client.get("/api/feed").json()["items"][0]
     assert item["previews"] == ["https://blog.example/a.png"]
     assert item["url"] == "https://blog.example/1"
+
+
+def test_first_collection_follows_the_backfill_setting(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """Take as many entries at the first collection as ALPHEUS_BACKFILL_LIMIT says.
+
+    :param session_factory: Session factory of the test database.
+    """
+    source_id = _add_feed_source(session_factory)
+
+    async def collect() -> int:
+        async with open_http(_site({"/feed": _rss(3)})) as client:
+            return await collector.collect_source(
+                client, session_factory, source_id, backfill_limit=1
+            )
+
+    assert asyncio.run(collect()) == 1

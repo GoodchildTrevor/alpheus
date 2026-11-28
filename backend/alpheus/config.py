@@ -40,6 +40,9 @@ ENV_EMBEDDINGS_KEY = "ALPHEUS_EMBEDDINGS_KEY"
 ENV_VK_POLL_INTERVAL_SECONDS = "ALPHEUS_VK_POLL_INTERVAL_SECONDS"
 # Optional log level name, one of LOG_LEVELS.
 ENV_LOG_LEVEL = "ALPHEUS_LOG_LEVEL"
+# Optional number of newest posts the first collection of a new source takes, the same for
+# Telegram, VK and RSS; unset = TELEGRAM_BACKFILL_LIMIT, VK_WALL_PAGE_SIZE, RSS_BACKFILL_LIMIT.
+ENV_BACKFILL_LIMIT = "ALPHEUS_BACKFILL_LIMIT"
 
 # --- Credential store -------------------------------------------------------------------
 
@@ -112,6 +115,10 @@ VK_OLDER_OFFSET_MARGIN = 20
 MIN_KEEP_DAYS = 7
 # Pause between two cleanups.
 CLEANUP_INTERVAL_SECONDS = 24 * 3600
+# Allowed range of ENV_BACKFILL_LIMIT. The top is one VK wall page, which the first VK
+# collection reads (VK_WALL_PAGE_SIZE).
+MIN_BACKFILL_LIMIT = 1
+MAX_BACKFILL_LIMIT = 50
 # The pause is measured on the wall clock in steps of this length, so a computer that slept
 # through the time for a cleanup runs it soon after waking.
 CLEANUP_CHECK_SECONDS = 3600

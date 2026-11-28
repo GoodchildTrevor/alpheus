@@ -35,6 +35,8 @@ class Settings:
     media_dir: Path = config.DEFAULT_MEDIA_DIR
     # Days posts are kept after their collection; None switches the cleanup off.
     keep_days: int | None = None
+    # Newest posts taken at the first collection of a source; None keeps the platform defaults.
+    backfill_limit: int | None = None
 
 
 def _read_text(environ: Mapping[str, str], name: str) -> str | None:
@@ -114,6 +116,15 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     if keep_days is not None and keep_days < config.MIN_KEEP_DAYS:
         raise ConfigError(f"{config.ENV_KEEP_DAYS} must be at least {config.MIN_KEEP_DAYS} days")
 
+    backfill_limit = _read_int(env, config.ENV_BACKFILL_LIMIT)
+    if backfill_limit is not None and not (
+        config.MIN_BACKFILL_LIMIT <= backfill_limit <= config.MAX_BACKFILL_LIMIT
+    ):
+        raise ConfigError(
+            f"{config.ENV_BACKFILL_LIMIT} must be from {config.MIN_BACKFILL_LIMIT} "
+            f"to {config.MAX_BACKFILL_LIMIT}"
+        )
+
     log_level = (_read_text(env, config.ENV_LOG_LEVEL) or config.DEFAULT_LOG_LEVEL).upper()
     if log_level not in config.LOG_LEVELS:
         raise ConfigError(
@@ -140,4 +151,5 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         embeddings_key=_read_text(env, config.ENV_EMBEDDINGS_KEY),
         media_dir=Path(_read_text(env, config.ENV_MEDIA_DIR) or config.DEFAULT_MEDIA_DIR),
         keep_days=keep_days,
+        backfill_limit=backfill_limit,
     )

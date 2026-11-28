@@ -80,6 +80,8 @@ def test_load_settings_requires_database_url() -> None:
         (config.ENV_POLL_INTERVAL_SECONDS, "5"),
         (config.ENV_VK_POLL_INTERVAL_SECONDS, "30"),
         (config.ENV_LOG_LEVEL, "LOUD"),
+        (config.ENV_BACKFILL_LIMIT, "0"),
+        (config.ENV_BACKFILL_LIMIT, "51"),
     ],
 )
 def test_load_settings_rejects_invalid_values(name: str, value: str) -> None:
@@ -110,3 +112,12 @@ def test_settings_repr_hides_secrets() -> None:
     assert "hash-secret" not in text
     assert "proxy-secret" not in text
     assert "12345" not in text
+
+
+def test_load_settings_reads_backfill_limit() -> None:
+    """Read the first-collection depth; unset keeps the platform defaults."""
+    assert load_settings({config.ENV_DATABASE_URL: "sqlite://"}).backfill_limit is None
+    settings = load_settings(
+        {config.ENV_DATABASE_URL: "sqlite://", config.ENV_BACKFILL_LIMIT: "10"}
+    )
+    assert settings.backfill_limit == 10

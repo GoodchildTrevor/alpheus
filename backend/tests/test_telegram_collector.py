@@ -350,7 +350,7 @@ def _run_endless(
     :raises StopLoop: Always, after the last cycle; the caller expects it.
     """
     interval = 3600
-    settings = SimpleNamespace(poll_interval_seconds=interval, media_dir=None)
+    settings = SimpleNamespace(poll_interval_seconds=interval, media_dir=None, backfill_limit=None)
     waited = [0.0]
     # The pause between cycles is measured on this clock; the fake pauses move it.
     monkeypatch.setattr(loop_timing, "wall_clock", lambda: waited[0])
@@ -444,3 +444,20 @@ def test_endless_collector_stops_when_signed_out(
         _run_endless(client, session_factory, monkeypatch, cycles=2)
 
     assert client.connects == 1
+
+
+def test_first_collection_follows_the_backfill_setting(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """Ask Telegram for ALPHEUS_BACKFILL_LIMIT messages at the first collection only.
+
+    :param session_factory: Session factory of the test database.
+    """
+    messages = [fake_message(1, "one"), fake_message(2, "two"), fake_message(3, "three")]
+    client = FakeTelegramClient([fake_channel(100, "News", "news")], {100: messages})
+    source_id = _add_channel(session_factory, 100, "news")
+
+    asyncio.run(collector.collect_source(client, session_factory, source_id, backfill_limit=2))
+    asyncio.run(collector.collect_source(client, session_factory, source_id, backfill_limit=2))
+
+    assert [call["limit"] for call in client.calls] == [2, config.TELEGRAM_BATCH_LIMIT]

@@ -166,10 +166,12 @@ async def collect_source(
     session_factory: sessionmaker[Session],
     source_id: int,
     media_dir: Path | None = None,
+    backfill_limit: int | None = None,
 ) -> int:
     """Load the new messages of one channel and store them.
 
-    The first run takes the latest ``config.TELEGRAM_BACKFILL_LIMIT`` messages. Later runs
+    The first run takes the latest ``backfill_limit`` messages
+    (``config.TELEGRAM_BACKFILL_LIMIT`` when it is ``None``). Later runs
     take the messages after the stored position, oldest first and at most
     ``config.TELEGRAM_BATCH_LIMIT`` of them, so a long gap is closed over several cycles
     without skipping anything.
@@ -178,6 +180,7 @@ async def collect_source(
     :param session_factory: Factory of database sessions.
     :param source_id: Id of the Telegram source.
     :param media_dir: Folder for image previews; ``None`` stores the posts without them.
+    :param backfill_limit: Messages taken at the first run; ``None`` = the default.
     :return: Number of feed items added.
     :raises LookupError: If the source does not exist.
     """
@@ -192,7 +195,9 @@ async def collect_source(
 
     peer = await _input_peer(client, channel_id, handle)
     if position is None:
-        messages = await client.get_messages(peer, limit=config.TELEGRAM_BACKFILL_LIMIT)
+        messages = await client.get_messages(
+            peer, limit=backfill_limit or config.TELEGRAM_BACKFILL_LIMIT
+        )
     else:
         messages = await client.get_messages(
             peer, limit=config.TELEGRAM_BATCH_LIMIT, min_id=int(position), reverse=True
@@ -349,6 +354,7 @@ async def run_cycle(
     client: TelegramClient,
     session_factory: sessionmaker[Session],
     media_dir: Path | None = None,
+    backfill_limit: int | None = None,
 ) -> int:
     """Run one collection cycle over all active Telegram sources.
 
@@ -357,6 +363,8 @@ async def run_cycle(
     :param client: Connected, signed-in Telethon client.
     :param session_factory: Factory of database sessions.
     :param media_dir: Folder for image previews; ``None`` stores the posts without them.
+    :param backfill_limit: Messages taken from a never collected channel; ``None`` = the
+        default.
     :return: Number of feed items added in the cycle.
     """
     await resolve_pending(client, session_factory)
@@ -374,7 +382,9 @@ async def run_cycle(
             )
         )
 
-    added_total = await _collect_sources(client, session_factory, source_ids, media_dir)
+    added_total = await _collect_sources(
+        client, session_factory, source_ids, media_dir, backfill_limit
+    )
     logger.info(
         "Telegram cycle finished: %d sources, %d new items", len(source_ids), added_total
     )
@@ -386,6 +396,7 @@ async def _collect_sources(
     session_factory: sessionmaker[Session],
     source_ids: list[int],
     media_dir: Path | None,
+    backfill_limit: int | None = None,
 ) -> int:
     """Collect the given sources one after another; a failure is stored on its source.
 
@@ -393,12 +404,16 @@ async def _collect_sources(
     :param session_factory: Factory of database sessions.
     :param source_ids: Ids of looked-up Telegram sources.
     :param media_dir: Folder for image previews; ``None`` stores the posts without them.
+    :param backfill_limit: Messages taken from a never collected channel; ``None`` = the
+        default.
     :return: Number of feed items added.
     """
     added_total = 0
     for source_id in source_ids:
         try:
-            added_total += await collect_source(client, session_factory, source_id, media_dir)
+            added_total += await collect_source(
+                client, session_factory, source_id, media_dir, backfill_limit
+            )
         except FloodWaitError as err:
             # Telegram asked for a pause longer than Telethon waits by itself. Obey it;
             # the channel is collected again in the next cycle.
@@ -435,7 +450,9 @@ async def run_collector(
     if once:
         with recorded_run(session_factory, config.PLATFORM_TELEGRAM, interval_seconds):
             async with authorized_client(settings) as client:
-                await run_cycle(client, session_factory, settings.media_dir)
+                await run_cycle(
+                    client, session_factory, settings.media_dir, settings.backfill_limit
+                )
         return
     while True:
         try:
@@ -443,7 +460,9 @@ async def run_collector(
             # the others, and a proxy that moved to another port is found again.
             with recorded_run(session_factory, config.PLATFORM_TELEGRAM, interval_seconds):
                 async with authorized_client(settings) as client:
-                    await run_cycle(client, session_factory, settings.media_dir)
+                    await run_cycle(
+                        client, session_factory, settings.media_dir, settings.backfill_limit
+                    )
         except (UnauthorizedError, TelegramNotAuthorizedError):
             raise
         except Exception:
@@ -521,6 +540,8 @@ async def collect_new_sources(settings: Settings, session_factory: sessionmaker[
                     )
                 )
             )
-        added = await _collect_sources(client, session_factory, source_ids, settings.media_dir)
+        added = await _collect_sources(
+            client, session_factory, source_ids, settings.media_dir, settings.backfill_limit
+        )
     logger.info("Collected %d new Telegram sources: %d items", len(source_ids), added)
     return added

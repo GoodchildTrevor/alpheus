@@ -1,7 +1,8 @@
 """Collection of entries from the RSS and Atom feeds the reader added.
 
 Every cycle downloads each switched-on feed and stores the entries that are not stored yet.
-The first collection of a feed takes only its newest ``config.RSS_BACKFILL_LIMIT`` entries,
+The first collection of a feed takes only its newest ``config.RSS_BACKFILL_LIMIT`` entries
+(or ``ALPHEUS_BACKFILL_LIMIT``),
 so a feed with years of entries does not flood the feed. Between cycles the collector
 checks every minute for feeds added since and collects them at once.
 """
@@ -94,13 +95,18 @@ def normalize_entries(
 
 
 async def collect_source(
-    client: httpx.AsyncClient, session_factory: sessionmaker[Session], source_id: int
+    client: httpx.AsyncClient,
+    session_factory: sessionmaker[Session],
+    source_id: int,
+    backfill_limit: int | None = None,
 ) -> int:
     """Download one feed and store its new entries.
 
     :param client: HTTP client from :func:`alpheus.rss.feeds.open_http`.
     :param session_factory: Factory of database sessions.
     :param source_id: Id of the RSS source.
+    :param backfill_limit: Entries taken at the first collection;
+        ``None`` = ``config.RSS_BACKFILL_LIMIT``.
     :return: Number of items added.
     :raises LookupError: If the source does not exist.
     :raises FeedError: If the site answers with an error or sends no feed.
@@ -123,7 +129,7 @@ async def collect_source(
     items = normalize_entries(feed.entries, site_url, now)
     if first_time:
         items = sorted(items, key=lambda item: item.published_at, reverse=True)
-        items = items[: config.RSS_BACKFILL_LIMIT]
+        items = items[: backfill_limit or config.RSS_BACKFILL_LIMIT]
         if items:
             start = min(item.published_at for item in items)
     elif start is not None:
@@ -141,20 +147,26 @@ async def collect_source(
 
 
 async def _collect_sources(
-    client: httpx.AsyncClient, session_factory: sessionmaker[Session], source_ids: list[int]
+    client: httpx.AsyncClient,
+    session_factory: sessionmaker[Session],
+    source_ids: list[int],
+    backfill_limit: int | None = None,
 ) -> tuple[int, int]:
     """Collect the given feeds one after another; a failure is stored on its source.
 
     :param client: HTTP client.
     :param session_factory: Factory of database sessions.
     :param source_ids: Ids of RSS sources.
+    :param backfill_limit: Entries taken from a never collected feed; ``None`` = the default.
     :return: Number of items added and number of feeds collected without an error.
     """
     added_total = 0
     collected = 0
     for source_id in source_ids:
         try:
-            added_total += await collect_source(client, session_factory, source_id)
+            added_total += await collect_source(
+                client, session_factory, source_id, backfill_limit
+            )
             collected += 1
         except Exception as err:
             # Worker-loop boundary: one broken site must not stop the other feeds.
@@ -185,16 +197,23 @@ def _active_source_ids(session_factory: sessionmaker[Session], *, new_only: bool
         return list(session.scalars(statement.order_by(Source.id)))
 
 
-async def run_cycle(client: httpx.AsyncClient, session_factory: sessionmaker[Session]) -> int:
+async def run_cycle(
+    client: httpx.AsyncClient,
+    session_factory: sessionmaker[Session],
+    backfill_limit: int | None = None,
+) -> int:
     """Collect every switched-on feed once.
 
     :param client: HTTP client.
     :param session_factory: Factory of database sessions.
+    :param backfill_limit: Entries taken from a never collected feed; ``None`` = the default.
     :return: Number of items added.
     :raises RssCycleError: If no feed was collected although some are switched on.
     """
     source_ids = _active_source_ids(session_factory, new_only=False)
-    added, collected = await _collect_sources(client, session_factory, source_ids)
+    added, collected = await _collect_sources(
+        client, session_factory, source_ids, backfill_limit
+    )
     if source_ids and not collected:
         raise RssCycleError(f"No feed was collected in this cycle ({len(source_ids)} tried)")
     logger.info("RSS cycle finished: %d feeds, %d new items", len(source_ids), added)
@@ -202,18 +221,21 @@ async def run_cycle(client: httpx.AsyncClient, session_factory: sessionmaker[Ses
 
 
 async def collect_new_sources(
-    client: httpx.AsyncClient, session_factory: sessionmaker[Session]
+    client: httpx.AsyncClient,
+    session_factory: sessionmaker[Session],
+    backfill_limit: int | None = None,
 ) -> int:
     """Collect the feeds added since the last cycle.
 
     :param client: HTTP client.
     :param session_factory: Factory of database sessions.
+    :param backfill_limit: Entries taken from each feed; ``None`` = the default.
     :return: Number of items added.
     """
     source_ids = _active_source_ids(session_factory, new_only=True)
     if not source_ids:
         return 0
-    added, _ = await _collect_sources(client, session_factory, source_ids)
+    added, _ = await _collect_sources(client, session_factory, source_ids, backfill_limit)
     logger.info("Collected %d new feeds: %d items", len(source_ids), added)
     return added
 
@@ -239,7 +261,7 @@ async def run_collector(
         """
         with recorded_run(session_factory, config.PLATFORM_RSS, interval_seconds):
             async with open_http(proxy=_feed_proxy(settings)) as client:
-                await run_cycle(client, session_factory)
+                await run_cycle(client, session_factory, settings.backfill_limit)
 
     if once:
         await cycle()
@@ -283,7 +305,7 @@ async def _check_new_sources(
         if not _active_source_ids(session_factory, new_only=True):
             return
         async with open_http(proxy=_feed_proxy(settings)) as client:
-            await collect_new_sources(client, session_factory)
+            await collect_new_sources(client, session_factory, settings.backfill_limit)
     except Exception:
         # Worker-loop boundary: the next check tries again.
         logger.exception("RSS new-source check failed; the collector goes on")
