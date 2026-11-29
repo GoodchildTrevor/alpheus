@@ -3,7 +3,9 @@
 Posts are kept for ``ALPHEUS_KEEP_DAYS`` days after their collection. The collection date is
 used, not the publication date, so older posts the reader loaded by hand stay as long as new
 ones. Saved posts and posts filed in a folder by hand are never deleted. A switched-off
-source that has no posts left is deleted too; switched-on sources always stay.
+source that has no posts left is deleted too; switched-on sources always stay. A switched-off
+source that was never collected (for example one ``sync-sources`` just added) stays for the
+same number of days after it was added, so the reader can switch it on.
 
 SQLite does not enforce the foreign-key cascades, so the rows that refer to a deleted post
 or source are deleted here as well, and so are the downloaded Telegram previews.
@@ -123,16 +125,22 @@ def _delete_items(session: Session, item_ids: Sequence[int]) -> None:
     session.execute(delete(FeedItem).where(FeedItem.id.in_(item_ids)))
 
 
-def _delete_empty_switched_off_sources(session: Session) -> list[str]:
+def _delete_empty_switched_off_sources(session: Session, cutoff: datetime) -> list[str]:
     """Delete the switched-off sources that have no posts left.
 
+    A never-collected source added on or after the cutoff stays.
+
     :param session: Open database session.
+    :param cutoff: Never-collected sources added before this moment are old.
     :return: Titles of the deleted sources.
     """
     has_posts = exists().where(FeedItem.source_id == Source.id)
+    new_and_never_collected = Source.last_collected_at.is_(None) & (Source.created_at >= cutoff)
     sources = list(
         session.execute(
-            select(Source.id, Source.title).where(Source.is_active.is_(False), ~has_posts)
+            select(Source.id, Source.title).where(
+                Source.is_active.is_(False), ~has_posts, ~new_and_never_collected
+            )
         )
     )
     source_ids = [source_id for source_id, _ in sources]
@@ -230,7 +238,7 @@ def clean_up(
             _delete_items(session, batch)
         session.execute(delete(Event).where(~exists().where(EventItem.event_id == Event.id)))
         result.posts = len(item_ids)
-        result.sources = _delete_empty_switched_off_sources(session)
+        result.sources = _delete_empty_switched_off_sources(session, cutoff)
         _move_feed_starts(session, cutoff)
         vk_images = _vk_image_files(media_dir, item_ids)
         if dry_run:

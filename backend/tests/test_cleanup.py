@@ -40,9 +40,10 @@ def _source(
     :param session: Open database session.
     :param title: Title, also used as its platform id.
     :param platform: Platform of the source.
-    :param fields: Other columns.
+    :param fields: Other columns; ``created_at`` is ``OLD`` unless given.
     :return: The source.
     """
+    fields.setdefault("created_at", OLD)
     source = Source(platform=platform, external_id=title, title=title, **fields)
     session.add(source)
     session.flush()
@@ -207,6 +208,27 @@ def test_only_switched_off_sources_without_posts_go(
         assert set(session.scalars(select(Source.title))) == {"quiet", "kept"}
     assert _count(session_factory, FolderSource) == 0
     assert _count(session_factory, OlderPostsRequest) == 0
+
+
+def test_new_never_collected_switched_off_source_stays(
+    session_factory: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """Keep a switched-off source added recently and never collected; delete the others.
+
+    :param session_factory: Session factory of the test database.
+    :param tmp_path: Temporary folder used as the media folder.
+    """
+    with session_factory() as session:
+        _source(session, "new", is_active=False, created_at=RECENT)
+        _source(session, "old", is_active=False)
+        _source(session, "collected", is_active=False, created_at=RECENT, last_collected_at=RECENT)
+        session.commit()
+
+    result = clean_up(session_factory, KEEP_DAYS, tmp_path, now=NOW)
+
+    assert sorted(result.sources) == ["collected", "old"]
+    with session_factory() as session:
+        assert list(session.scalars(select(Source.title))) == ["new"]
 
 
 def test_site_feeds_skip_deleted_entries(
