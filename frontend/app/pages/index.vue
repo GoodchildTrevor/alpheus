@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { FeedItem, FeedView, Folder, Source } from '~/types/feed'
+import { showStoredState } from '~/utils/checkbox'
 
 const VIEW_TITLES: Record<FeedView, string> = {
   all: 'All posts',
@@ -907,7 +908,7 @@ onBeforeUnmount(() => {
             <input
               type="checkbox"
               :checked="activeSource.group_events"
-              @change="toggleSourceEvents(($event.target as HTMLInputElement).checked)"
+              @change="toggleSourceEvents(!activeSource.group_events); showStoredState($event, activeSource.group_events)"
             >
             Join into events
           </label>

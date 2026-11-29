@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Source, SourceStats } from '~/types/feed'
 import { channelHueClass, channelInitials } from '~/utils/channels'
+import { showStoredState } from '~/utils/checkbox'
 import { platformName } from '~/utils/platforms'
 import { formatPostTime, timeAgo } from '~/utils/text'
 
@@ -76,7 +77,11 @@ const lastPost = computed(() =>
         class="feed__switch"
         title="Off: the collector skips this channel and its posts leave the common feed"
       >
-        <input type="checkbox" :checked="source.is_active" @change="emit('toggleActive', source)">
+        <input
+          type="checkbox"
+          :checked="source.is_active"
+          @change="emit('toggleActive', source); showStoredState($event, source.is_active)"
+        >
         Collect this channel
       </label>
     </p>

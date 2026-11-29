@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { FeedView, Folder, Source } from '~/types/feed'
+import { showStoredState } from '~/utils/checkbox'
 import { isCopyDrop, isSourceDrag, readSourceDrag } from '~/utils/sourceDrag'
 
 const VIEWS: { id: FeedView, label: string }[] = [
@@ -395,7 +396,7 @@ watch(() => props.managing, (managing) => {
             <input
               type="checkbox"
               :checked="source.is_active"
-              @change="emit('toggleSource', source)"
+              @change="emit('toggleSource', source); showStoredState($event, source.is_active)"
             >
             <span class="nav-row__title">{{ source.title }}</span>
           </label>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Folder } from '~/types/feed'
+import { showStoredState } from '~/utils/checkbox'
 
 // A drop-down list of folders with a checkbox each and a field for a new folder.
 // Used for one post (on its card) and for a whole channel (above its feed).
@@ -36,7 +37,7 @@ function addToNewFolder() {
         <input
           type="checkbox"
           :checked="selected.includes(folder.id)"
-          @change="emit('toggle', folder.id, ($event.target as HTMLInputElement).checked)"
+          @change="emit('toggle', folder.id, !selected.includes(folder.id)); showStoredState($event, selected.includes(folder.id))"
         >
         <span class="nav-row__title">{{ folder.name }}</span>
       </label>
