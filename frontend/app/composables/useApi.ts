@@ -45,11 +45,14 @@ export function useApi() {
     return api<ItemState>(`/items/${itemId}/state`, { method: 'PUT', body: change })
   }
 
+  // keepalive: the request is also sent when the tab hides or closes, so posts that just
+  // scrolled past are not lost (the batch is a few kilobytes, under the browser's limit).
   async function markRead(ids: number[]): Promise<void> {
     for (let start = 0; start < ids.length; start += MARK_READ_CHUNK) {
       await api('/items/mark-read', {
         method: 'POST',
         body: { ids: ids.slice(start, start + MARK_READ_CHUNK) },
+        keepalive: true,
       })
     }
   }

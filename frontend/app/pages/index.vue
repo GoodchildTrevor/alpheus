@@ -552,8 +552,9 @@ function submitSearch() {
 async function changeState(item: FeedItem, change: { is_read?: boolean, is_saved?: boolean }) {
   try {
     const state = await api.setItemState(item.id, change)
-    item.is_read = state.is_read
-    item.is_saved = state.is_saved
+    // Only the changed mark is taken: scroll reading may have set the other one meanwhile.
+    if (change.is_read !== undefined) item.is_read = state.is_read
+    if (change.is_saved !== undefined) item.is_saved = state.is_saved
     await loadCounts()
   }
   catch (error) {
@@ -626,7 +627,10 @@ async function flushScrollRead() {
     await loadCounts()
   }
   catch (error) {
-    for (const id of ids) pendingReadIds.add(id)
+    // Posts the reader marked unread meanwhile stay out of the next try.
+    for (const id of ids) {
+      if (!keptUnreadIds.has(id)) pendingReadIds.add(id)
+    }
     errorMessage.value = describeError(error)
   }
 }
@@ -665,16 +669,33 @@ function markOpened(item: FeedItem) {
   if (!item.is_read) markItemRead(item)
 }
 
+// Sent in batches of whole cards, and each card shows read once its batch is stored, so a
+// failed later batch leaves the earlier cards right.
 async function markShownRead() {
   const unread = unreadShown.value
   if (!unread.length) return
+  let batch: FeedItem[] = []
+  let batchIds: number[] = []
+  async function send() {
+    await api.markRead(batchIds)
+    for (const item of batch) item.is_read = true
+    batch = []
+    batchIds = []
+  }
   try {
-    await api.markRead(unread.flatMap(readIdsOf))
-    for (const item of unread) item.is_read = true
-    await loadCounts()
+    for (const item of unread) {
+      const ids = readIdsOf(item)
+      if (batch.length && batchIds.length + ids.length > MARK_READ_BATCH) await send()
+      batch.push(item)
+      batchIds.push(...ids)
+    }
+    if (batch.length) await send()
   }
   catch (error) {
     errorMessage.value = describeError(error)
+  }
+  finally {
+    await loadCounts()
   }
 }
 
@@ -696,6 +717,10 @@ watch(
   () => {
     window.scrollTo({ top: 0 })
     currentId.value = null
+    // The old list goes at once: if the new page fails, paging and "Mark shown as read"
+    // must not act on posts of the previous feed under the new heading.
+    items.value = []
+    nextCursor.value = null
     loadFeed(true)
   },
 )
@@ -717,10 +742,6 @@ function onMutedChanged() {
 
 watch(groupEvents, (grouped) => {
   try {
-    // The old list goes at once: if the new page fails, paging and "Mark shown as read"
-    // must not act on posts of the previous feed under the new heading.
-    items.value = []
-    nextCursor.value = null
     localStorage.setItem(GROUP_EVENTS_SETTING_KEY, grouped ? '1' : '0')
   }
   catch {
