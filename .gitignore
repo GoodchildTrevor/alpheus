@@ -25,3 +25,6 @@ data/
 # Claude Code: working notes and local settings
 .claude/handoff/
 .claude/settings.local.json
+
+# Private plans: a separate repository (alpheus-notes on Forgejo), cloned into docs/
+docs/
