@@ -200,7 +200,17 @@ function moveCurrent(step: number) {
   if (index >= items.value.length - LOAD_MORE_BEFORE_END) loadFeed(false)
 }
 
+// Letter keys and "/" are read by their position on the keyboard, so the shortcuts also
+// work with a Russian layout, where the same keys type other letters.
+function shortcutKey(event: KeyboardEvent): string {
+  if (!event.shiftKey && /^Key[A-Z]$/.test(event.code)) return event.code.slice(3).toLowerCase()
+  if (!event.shiftKey && event.code === 'Slash') return '/'
+  return event.key
+}
+
 function onKey(event: KeyboardEvent) {
+  // A focused element (a channel row, for example) has already acted on this key.
+  if (event.defaultPrevented) return
   if (event.ctrlKey || event.metaKey || event.altKey) return
   const target = event.target as HTMLElement | null
   if (target && (target.isContentEditable || TYPING_TAGS.includes(target.tagName))) return
@@ -231,10 +241,11 @@ function onKey(event: KeyboardEvent) {
     // Enter on a focused button or link belongs to that button or link.
     if (!target || !CLICKABLE_TAGS.includes(target.tagName)) actions.Enter = open
   }
-  const action = actions[event.key]
+  const key = shortcutKey(event)
+  const action = actions[key]
   if (!action) return
   event.preventDefault()
-  if (item && !['?', '/', 'j', 'k', 'Home'].includes(event.key)) currentId.value = item.id
+  if (item && !['?', '/', 'j', 'k', 'Home'].includes(key)) currentId.value = item.id
   action()
 }
 
