@@ -179,6 +179,9 @@ async def add_feed(
             feed_url, feed = await find_feed(client, link)
     except FeedError as err:
         return LinkResult(link, False, str(err), config.PLATFORM_RSS)
+    except httpx.InvalidURL as err:
+        # Not an httpx.HTTPError: a link such as https://example.com:abc/feed.
+        return LinkResult(link, False, f"The link is not valid: {err}", config.PLATFORM_RSS)
     except httpx.HTTPError as err:
         return LinkResult(link, False, f"The site did not answer: {err}", config.PLATFORM_RSS)
     title = feed.title or urlsplit(feed_url).netloc

@@ -126,3 +126,16 @@ def test_vk_link_without_vk_set_up_explains_why(api_client: TestClient) -> None:
 
     assert answer.json()[0]["ok"] is False
     assert answer.json()[0]["message"].startswith("VK failed:")
+
+
+def test_site_link_with_a_bad_port_is_refused(api_client: TestClient) -> None:
+    """A malformed site link is refused with a reason, not with a server error.
+
+    :param api_client: API test client.
+    """
+    answer = api_client.post("/api/sources", json={"links": ["https://example.com:abc/feed"]})
+
+    assert answer.status_code == 200
+    row = answer.json()[0]
+    assert not row["ok"]
+    assert "not valid" in row["message"]
