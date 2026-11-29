@@ -345,7 +345,11 @@ watch(() => props.managing, (managing) => {
           {{ managing ? 'Done' : 'Edit' }}
         </button>
       </div>
-      <p v-if="!sources.length" class="sidebar__empty">No sources yet.</p>
+      <template v-if="!sources.length">
+        <p class="sidebar__empty">No sources yet. Paste a link:</p>
+        <!-- The "+" buttons live in the platform groups, and there is no group yet. -->
+        <AddSourceForm @added="emit('sourcesAdded')" />
+      </template>
       <input
         v-if="managing"
         v-model="filterText"

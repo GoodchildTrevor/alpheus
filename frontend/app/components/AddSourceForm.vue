@@ -2,6 +2,9 @@
 import type { SourceLinkResult } from '~/types/feed'
 import { platformName } from '~/utils/platforms'
 
+// Largest number of links in one request (ADD_SOURCE_MAX_LINKS in backend/alpheus/config.py).
+const MAX_LINKS = 50
+
 // Field under a platform heading in the sidebar: the reader pastes Telegram, VK or site
 // links, one per line, and Enter adds them. Every platform's field takes every kind of link.
 const emit = defineEmits<{
@@ -32,6 +35,10 @@ function describe(result: SourceLinkResult): string {
 async function add() {
   const links = text.value.split('\n').map(line => line.trim()).filter(Boolean)
   if (!links.length || busy.value) return
+  if (links.length > MAX_LINKS) {
+    errorText.value = `At most ${MAX_LINKS} links at once; this list has ${links.length}.`
+    return
+  }
   busy.value = true
   errorText.value = null
   try {

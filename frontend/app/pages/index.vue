@@ -260,7 +260,7 @@ function readIdsOf(item: FeedItem): number[] {
 const emptyText = computed(() =>
   sources.value.length
     ? 'Nothing here.'
-    : 'No sources yet. Sign in to Telegram and start the collector (see the README).',
+    : 'No sources yet. Paste a link in the sidebar: a Telegram channel (sign in to Telegram first, see the README), a VK community or a site.',
 )
 
 function describeError(error: unknown): string {
@@ -270,9 +270,16 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : 'The request failed.'
 }
 
+// Numbers of the latest list requests, as for the feed: an older answer that comes last
+// must not overwrite a newer state. A source changed on the page also counts as newer.
+let latestFoldersRequest = 0
+let latestSourcesRequest = 0
+
 async function loadFolders() {
+  const request = ++latestFoldersRequest
   try {
-    folders.value = await api.fetchFolders()
+    const list = await api.fetchFolders()
+    if (request === latestFoldersRequest) folders.value = list
   }
   catch (error) {
     errorMessage.value = describeError(error)
@@ -280,12 +287,20 @@ async function loadFolders() {
 }
 
 async function loadSources() {
+  const request = ++latestSourcesRequest
   try {
-    sources.value = await api.fetchSources()
+    const list = await api.fetchSources()
+    if (request === latestSourcesRequest) sources.value = list
   }
   catch (error) {
     errorMessage.value = describeError(error)
   }
+}
+
+// Puts one changed source into the list; a list request still in flight is then older.
+function replaceSource(updated: Source) {
+  latestSourcesRequest++
+  sources.value = sources.value.map(entry => (entry.id === updated.id ? updated : entry))
 }
 
 // Folders that hold each whole channel, in sidebar order, for the tag on a post card.
@@ -324,8 +339,7 @@ const showFeedEnd = computed(() =>
 async function loadOlder() {
   if (!openSource.value) return
   try {
-    const updated = await api.askOlderPosts(openSource.value.id)
-    sources.value = sources.value.map(entry => (entry.id === updated.id ? updated : entry))
+    replaceSource(await api.askOlderPosts(openSource.value.id))
   }
   catch (error) {
     errorMessage.value = describeError(error)
@@ -517,8 +531,11 @@ async function addItemToNewFolder(item: FeedItem, name: string) {
 }
 
 // Puts the open channel, with all its posts, into a folder or takes it out.
-async function toggleActiveSourceFolder(targetId: number, inFolder: boolean) {
-  const source = activeSource.value
+async function toggleActiveSourceFolder(
+  targetId: number,
+  inFolder: boolean,
+  source: Source | null = activeSource.value,
+) {
   if (!source) return
   try {
     await api.setSourceInFolder(targetId, source.id, inFolder)
@@ -550,8 +567,11 @@ async function moveSource(
 }
 
 async function addActiveSourceToNewFolder(name: string) {
+  // The channel is taken now: by the time the folder exists, another one may be open.
+  const source = activeSource.value
+  if (!source) return
   const folder = await createFolder(name)
-  if (folder) await toggleActiveSourceFolder(folder.id, true)
+  if (folder) await toggleActiveSourceFolder(folder.id, true, source)
 }
 
 // The feed is reloaded once, when editing ends, not after every tick in the list.
@@ -605,8 +625,7 @@ async function toggleSourceEvents(enabled: boolean) {
   const source = activeSource.value
   if (!source) return
   try {
-    const updated = await api.setSourceEvents(source.id, enabled)
-    sources.value = sources.value.map(entry => (entry.id === updated.id ? updated : entry))
+    replaceSource(await api.setSourceEvents(source.id, enabled))
   }
   catch (error) {
     errorMessage.value = describeError(error)
@@ -716,9 +735,8 @@ async function markShownRead() {
 
 async function toggleSource(source: Source) {
   try {
-    const updated = await api.setSourceActive(source.id, !source.is_active)
     // Only this row changes, so a long list keeps its place while sources are picked.
-    sources.value = sources.value.map(entry => (entry.id === updated.id ? updated : entry))
+    replaceSource(await api.setSourceActive(source.id, !source.is_active))
   }
   catch (error) {
     errorMessage.value = describeError(error)
