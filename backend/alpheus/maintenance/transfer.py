@@ -108,13 +108,16 @@ def _read_previews(item: FeedItem, media_dir: Path | None) -> dict[str, str]:
     """
     if media_dir is None:
         return {}
+    base = (media_dir / config.TELEGRAM_MEDIA_SUBDIR).resolve()
     previews = {}
     for attachment in item.attachments or []:
         path = attachment.get("preview") if isinstance(attachment, dict) else None
         if not isinstance(path, str):
             continue
-        file = media_dir / path
-        if file.is_file():
+        file = (media_dir / path).resolve()
+        # Attachments can come from an imported file; a path outside the preview folder
+        # (for example "../telegram.session") must never be read into an export.
+        if file.is_relative_to(base) and file.is_file():
             previews[path] = base64.b64encode(file.read_bytes()).decode("ascii")
     return previews
 
@@ -395,11 +398,13 @@ def _import_posts(
                 FeedItem.source_id == source.id, FeedItem.external_id == item.external_id
             )
         )
+        # The file can set a mark but never clears one: a post read or saved in this
+        # database after an earlier import keeps its mark (``None`` leaves it unchanged).
         state = set_item_state(
             session,
             item_id,
-            is_read=bool(entry.get("is_read")),
-            is_saved=bool(entry.get("is_saved")),
+            is_read=True if entry.get("is_read") else None,
+            is_saved=True if entry.get("is_saved") else None,
         )
         if state.is_saved and entry.get("saved_at"):
             state.saved_at = _date(entry["saved_at"])

@@ -236,3 +236,49 @@ def test_import_refuses_a_preview_outside_the_media_folder(
     with pytest.raises(SettingsTransferError, match="outside the media folder"):
         import_settings(target_factory, data, tmp_path / "media")
     assert not (tmp_path / "evil.txt").exists()
+
+
+def test_second_import_keeps_marks_set_in_the_new_database(
+    session_factory: sessionmaker[Session], target_factory: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """The file sets marks but never clears a mark set after the first import.
+
+    :param session_factory: Session factory of the old database.
+    :param target_factory: Session factory of the new database.
+    :param tmp_path: Folder for the file and both media folders.
+    """
+    _fill(session_factory, tmp_path / "old_media")
+    _move(session_factory, target_factory, tmp_path)
+    with target_factory() as session:
+        item_id = session.scalar(select(FeedItem.id).where(FeedItem.external_id == "entry-1"))
+        state = session.get(FeedItemState, item_id)
+        state.is_read, state.is_saved = True, True
+        session.commit()
+
+    _move(session_factory, target_factory, tmp_path)
+
+    with target_factory() as session:
+        state = session.get(FeedItemState, item_id)
+        assert (state.is_read, state.is_saved) == (True, True)
+
+
+def test_export_reads_no_preview_outside_the_preview_folder(
+    session_factory: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """A preview path from an imported file must not pull another file into an export.
+
+    :param session_factory: Session factory of the old database.
+    :param tmp_path: Folder of the test.
+    """
+    media = tmp_path / "media"
+    media.mkdir()
+    (tmp_path / "telegram.session").write_bytes(b"secret login")
+    with session_factory() as session:
+        source = _source(session, "100")
+        saved = _post(session, source, "5", attachments=[{"preview": "../telegram.session"}])
+        session.add(FeedItemState(item_id=saved.id, is_saved=True))
+        session.commit()
+
+    data = export_settings(session_factory, media)
+
+    assert data["posts"][0]["previews"] == {}
