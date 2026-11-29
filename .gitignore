@@ -22,9 +22,8 @@ data/
 .idea/
 .vscode/
 
-# Claude Code: working notes and local settings
-.claude/handoff/
-.claude/settings.local.json
+# Claude Code: working notes, local settings and preview servers (local paths)
+.claude/
 
 # Private plans: a separate repository (alpheus-notes on Forgejo), cloned into docs/
 docs/
