@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { FeedItem, FeedView, Folder, Source } from '~/types/feed'
 import { showStoredState } from '~/utils/checkbox'
+import { safeLink } from '~/utils/text'
 
 const VIEW_TITLES: Record<FeedView, string> = {
   all: 'All posts',
@@ -230,7 +231,9 @@ function onKey(event: KeyboardEvent) {
   const item = currentItem()
   if (item) {
     const open = () => {
-      window.open(item.url, '_blank', 'noopener')
+      const link = safeLink(item.url)
+      if (!link) return
+      window.open(link, '_blank', 'noopener')
       markOpened(item)
     }
     Object.assign(actions, {

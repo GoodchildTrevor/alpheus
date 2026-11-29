@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { EventCandidate, FeedItem, Folder } from '~/types/feed'
 import { channelHueClass, channelInitials } from '~/utils/channels'
+import { safeLink } from '~/utils/text'
 
 // Texts longer than this (characters or lines) are folded behind "Show more".
 const LONG_TEXT_CHARACTERS = 700
@@ -157,10 +158,19 @@ const brokenPreviews = ref(new Set<string>())
 const apiBase = useRuntimeConfig().public.apiBase as string
 // A Telegram preview path ("/api/media/...") is resolved against the API's address,
 // which differs from the page's address in development.
+// An address the browser cannot read (for example "http://[broken/1.jpg" from a feed) is
+// skipped: new URL() throws, and an error here would leave the whole card unrendered.
 const previewUrls = computed(() =>
   (props.item.previews ?? [])
     .filter(url => !brokenPreviews.value.has(url))
-    .map(url => ({ key: url, src: new URL(url, new URL(apiBase, window.location.href)).href })),
+    .flatMap((url) => {
+      try {
+        return [{ key: url, src: new URL(url, new URL(apiBase, window.location.href)).href }]
+      }
+      catch {
+        return []
+      }
+    }),
 )
 
 function hidePreview(url: string) {
@@ -280,10 +290,10 @@ const attachmentSummary = computed(() => {
       v-if="previewUrls.length"
       class="card__previews"
       :class="{ 'card__previews--single': previewUrls.length === 1 }"
-      :href="item.url"
+      :href="safeLink(item.url)"
       target="_blank"
       rel="noopener noreferrer"
-      @click="emit('opened', item)"
+      @click="safeLink(item.url) && emit('opened', item)"
     >
       <img
         v-for="preview in previewUrls"
@@ -323,7 +333,7 @@ const attachmentSummary = computed(() => {
             </div>
             <p class="event-post__text">{{ post.text }}</p>
             <div class="event-post__actions">
-              <a :href="post.url" target="_blank" rel="noopener noreferrer">Open original</a>
+              <a :href="safeLink(post.url)" target="_blank" rel="noopener noreferrer">Open original</a>
               <button
                 v-if="eventTools"
                 class="link-button"
@@ -346,11 +356,11 @@ const attachmentSummary = computed(() => {
     <footer class="card__actions">
       <a
         class="card__action"
-        :href="item.url"
+        :href="safeLink(item.url)"
         target="_blank"
         rel="noopener noreferrer"
         title="Open original"
-        @click="emit('opened', item)"
+        @click="safeLink(item.url) && emit('opened', item)"
       >
         <AppIcon name="open" /><span class="card__label">Open original</span>
       </a>

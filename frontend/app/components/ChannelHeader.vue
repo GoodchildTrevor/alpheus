@@ -3,7 +3,7 @@ import type { Source, SourceStats } from '~/types/feed'
 import { channelHueClass, channelInitials } from '~/utils/channels'
 import { showStoredState } from '~/utils/checkbox'
 import { platformName } from '~/utils/platforms'
-import { formatPostTime, timeAgo } from '~/utils/text'
+import { formatPostTime, safeLink, timeAgo } from '~/utils/text'
 
 // Block above the feed of one open channel: a link to it, its counts, the last
 // collection, and the switches (the slot holds the folder picker and "Join into events").
@@ -50,9 +50,9 @@ const lastPost = computed(() =>
         {{ channelInitials(source.title) }}
       </span>
       <a
-        v-if="source.url"
+        v-if="safeLink(source.url)"
         class="channel-header__link"
-        :href="source.url"
+        :href="safeLink(source.url)"
         target="_blank"
         rel="noopener noreferrer"
       >Open in {{ platformName(source.platform) }} ↗</a>

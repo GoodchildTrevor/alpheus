@@ -22,6 +22,14 @@ export function splitLinks(text: string): TextPart[] {
   return parts
 }
 
+const WEB_LINK = /^https?:\/\//i
+
+// A link that came from a feed or a site is used only when it is a web address: a
+// "javascript:" or other scheme could start a script or a program instead of a page.
+export function safeLink(url: string | null | undefined): string | undefined {
+  return url && WEB_LINK.test(url) ? url : undefined
+}
+
 // "14:05" for today, "23 Nov, 14:05" for this year, "23 Nov 2025, 14:05" for older posts.
 export function formatPostTime(isoTime: string, now: Date = new Date()): string {
   const date = new Date(isoTime)
