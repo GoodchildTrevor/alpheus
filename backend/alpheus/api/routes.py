@@ -45,6 +45,7 @@ from alpheus.events.grouping import (
     NotGroupableError,
     event_candidates,
     event_item_ids,
+    event_item_ids_of_item,
     events_of_items,
     events_off_source_ids,
     link_item_to_event,
@@ -461,6 +462,28 @@ def list_event_items(event_id: int, session: SessionDep) -> list[FeedItemOut]:
         item_ids = event_item_ids(session, event_id)
     except LookupError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(err)) from err
+    folders = folder_ids_by_item(session, item_ids)
+    return [
+        _to_item_out(row, folders.get(row.item.id, []))
+        for row in fetch_rows_by_ids(session, item_ids)
+    ]
+
+
+@router.get("/items/{item_id}/event-posts")
+def list_item_event_posts(item_id: int, session: SessionDep) -> list[FeedItemOut]:
+    """Return all posts of the event a post belongs to now, newest first.
+
+    Events get new ids at every rebuild (each hour and after each manual change), so a
+    page that stays open asks by the post instead of by the event id it loaded.
+
+    :param item_id: Id of the post.
+    :param session: Database session of the request.
+    :return: The posts; empty when the post is in no event now.
+    :raises HTTPException: 404 if the post does not exist.
+    """
+    if session.get(FeedItem, item_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=f"Item {item_id} not found")
+    item_ids = event_item_ids_of_item(session, item_id)
     folders = folder_ids_by_item(session, item_ids)
     return [
         _to_item_out(row, folders.get(row.item.id, []))

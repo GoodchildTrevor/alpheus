@@ -81,7 +81,7 @@ async function toggleEventPosts() {
   eventLoading.value = true
   eventError.value = false
   try {
-    eventPosts.value = await api.fetchEventItems(event.id)
+    eventPosts.value = await api.fetchEventItems(props.item.id)
   }
   catch {
     eventError.value = true
@@ -96,6 +96,17 @@ const eventChangeError = ref<string | null>(null)
 // "Add to event" picker: events near this post, loaded when the picker opens.
 const candidates = ref<EventCandidate[] | null>(null)
 const candidatesLoading = ref(false)
+
+// A feed reload keeps this card (its key is the post id) but may change its event: the
+// loaded lists are dropped, and an open list of other posts is read again.
+watch(() => props.item.event, () => {
+  eventPosts.value = null
+  candidates.value = null
+  if (eventOpen.value) {
+    eventOpen.value = false
+    toggleEventPosts()
+  }
+})
 
 function errorText(error: unknown): string {
   const detail = (error as { data?: { detail?: unknown } } | null)?.data?.detail
@@ -113,8 +124,9 @@ async function takeOutOfEvent(itemId: number) {
   }
 }
 
+// Read again at every opening: the events around the post change with each rebuild.
 async function loadCandidates(event: Event) {
-  if (!(event.target as HTMLDetailsElement).open || candidates.value !== null) return
+  if (!(event.target as HTMLDetailsElement).open) return
   candidatesLoading.value = true
   eventChangeError.value = null
   try {

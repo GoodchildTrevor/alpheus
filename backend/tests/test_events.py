@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from factories import BASE_TIME, add_item, add_source
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
@@ -333,6 +333,40 @@ def test_event_posts_endpoint(
     assert response.status_code == 200
     assert [item["id"] for item in response.json()] == [ids["new"], ids["old"]]
     assert api_client.get(f"/api/events/{event_id + 100}").status_code == 404
+
+
+def test_event_posts_by_post_survive_a_rebuild(
+    api_client: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    """Find the event by one of its posts, also after the event got a new id.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    """
+    ids = _two_source_event(session_factory)
+    with session_factory() as session:
+        # A rebuild deletes the event and stores it again under a new id.
+        old_event = session.get(Event, session.scalar(select(EventItem.event_id)))
+        new_event = Event(
+            title=old_event.title,
+            first_published_at=old_event.first_published_at,
+            last_published_at=old_event.last_published_at,
+            item_count=old_event.item_count,
+            source_count=old_event.source_count,
+        )
+        session.add(new_event)
+        session.flush()
+        session.execute(update(EventItem).values(event_id=new_event.id))
+        session.delete(old_event)
+        session.commit()
+        assert new_event.id != old_event.id
+
+    response = api_client.get(f"/api/items/{ids['old']}/event-posts")
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()] == [ids["new"], ids["old"]]
+    assert api_client.get(f"/api/items/{ids['lone']}/event-posts").json() == []
+    assert api_client.get(f"/api/items/{ids['lone'] + 100}/event-posts").status_code == 404
 
 
 def test_source_switch_keeps_its_posts_out_of_events(

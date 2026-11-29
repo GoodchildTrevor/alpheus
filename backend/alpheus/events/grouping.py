@@ -500,6 +500,20 @@ def event_item_ids(session: Session, event_id: int) -> list[int]:
     return list(session.scalars(statement))
 
 
+def event_item_ids_of_item(session: Session, item_id: int) -> list[int]:
+    """Return the posts of the event a post belongs to now, newest first.
+
+    Event ids change with every rebuild, but post ids stay, so a page that stays open
+    across a rebuild asks by the post.
+
+    :param session: Open database session.
+    :param item_id: Id of the post.
+    :return: Ids of the posts of its event; empty when the post is in no event now.
+    """
+    event_id = session.scalar(select(EventItem.event_id).where(EventItem.item_id == item_id))
+    return [] if event_id is None else event_item_ids(session, event_id)
+
+
 def events_off_source_ids(session: Session) -> set[int]:
     """Return the sources kept out of events.
 

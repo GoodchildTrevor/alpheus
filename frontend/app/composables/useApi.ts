@@ -75,8 +75,9 @@ export function useApi() {
     return api<Source>(`/sources/${sourceId}/events`, { method: 'PUT', body: { enabled } })
   }
 
-  function fetchEventItems(eventId: number): Promise<FeedItem[]> {
-    return api<FeedItem[]>(`/events/${eventId}`)
+  // Asked by a post of the event: event ids change at every rebuild (each hour), post ids stay.
+  function fetchEventItems(itemId: number): Promise<FeedItem[]> {
+    return api<FeedItem[]>(`/items/${itemId}/event-posts`)
   }
 
   async function setEventExclusion(itemId: number, excluded: boolean): Promise<void> {
