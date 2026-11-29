@@ -22,18 +22,18 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
 from alpheus.collection.ingest import store_items
 from alpheus.collection.loop_timing import wait_interval
 from alpheus.collection.status import recorded_run
-from alpheus.db.models import FeedItem, Source
+from alpheus.db.models import Source
 from alpheus.db.types import utc_now
 from alpheus.exceptions import AlpheusError, VkApiError
 from alpheus.settings import Settings
-from alpheus.sources.older_posts import finish_request, oldest_stored_id, pending_source_ids
+from alpheus.sources.older_posts import finish_request, pending_source_ids, stored_post_ids
 from alpheus.sources.sync import (
     AddOutcome,
     RemoteSource,
@@ -248,12 +248,16 @@ async def collect_source(
 async def collect_older(
     client: VkClient, session_factory: sessionmaker[Session], source_id: int
 ) -> tuple[int, bool]:
-    """Load posts older than the oldest stored one of a community and store them.
+    """Load the posts of a community below its collected block and store them.
 
-    wall.get has no "older than this id" filter, so the wall is read from about the
-    position of the oldest stored post (see ``config.VK_OLDER_OFFSET_MARGIN``), at most
-    ``config.VK_WALL_MAX_PAGES`` pages. The position of the regular collection does not
-    change.
+    wall.get has no "older than this id" filter, so the wall is read from about the end of
+    the block the regular collection stored: its size minus ``config.VK_OLDER_OFFSET_MARGIN``,
+    at most ``config.VK_WALL_MAX_PAGES`` pages. Saved and hand-filed posts do not count for
+    that position, because they can be far older than the block (kept by the cleanup or
+    imported). Every post that is not stored yet is taken, so a gap inside the read pages
+    is closed too. When the first page lies wholly below the block (more posts than the
+    margin were deleted from the wall), reading starts one page higher. The position of
+    the regular collection does not change.
 
     :param client: VK API client.
     :param session_factory: Factory of database sessions.
@@ -266,23 +270,37 @@ async def collect_older(
         source = session.get(Source, source_id)
         if source is None:
             raise LookupError(f"Source {source_id} does not exist")
-        oldest_id = oldest_stored_id(session, source_id)
-        if oldest_id is None:
+        stored = stored_post_ids(session, source_id, collected_only=False)
+        if not stored:
             raise LookupError(f"Source {source_id} has no stored posts")
-        stored = session.scalar(
-            select(func.count()).select_from(FeedItem).where(FeedItem.source_id == source_id)
-        )
+        block = stored_post_ids(session, source_id, collected_only=True) or stored
         owner_id = -int(source.external_id)
         title = source.title
 
     page_size = config.VK_WALL_PAGE_SIZE
-    offset = max(0, stored - config.VK_OLDER_OFFSET_MARGIN)
-    older: list[dict[str, Any]] = []
+    offset = max(0, len(block) - config.VK_OLDER_OFFSET_MARGIN)
+    block_start, block_end = min(block), max(block)
+    older: dict[int, dict[str, Any]] = {}
     wall_ended = False
-    for _ in range(config.VK_WALL_MAX_PAGES):
+    for page_number in range(config.VK_WALL_MAX_PAGES):
         page = await client.get_wall(owner_id, count=page_size, offset=offset)
         # A pinned post can be old, but it is shown at the top, not in the history.
-        older.extend(post for post in page if post["id"] < oldest_id and not post.get("is_pinned"))
+        history = [post for post in page if not post.get("is_pinned")]
+        if (
+            page_number == 0
+            and offset > 0
+            and history
+            and max(post["id"] for post in history) < block_start
+        ):
+            # Below the block already: the posts between it and this page would be skipped.
+            offset = max(0, offset - page_size)
+            continue
+        # Posts newer than the block belong to the regular collection.
+        older.update(
+            (post["id"], post)
+            for post in history
+            if post["id"] not in stored and post["id"] < block_end
+        )
         if len(page) < page_size:
             wall_ended = True
             break
@@ -290,8 +308,9 @@ async def collect_older(
             break
         offset += page_size
 
-    older.sort(key=lambda post: post["id"], reverse=True)
-    taken = older[: config.OLDER_POSTS_LIMIT]
+    # Newest first: a gap right below the block is closed before deeper posts are taken.
+    taken = sorted(older.values(), key=lambda post: post["id"], reverse=True)
+    taken = taken[: config.OLDER_POSTS_LIMIT]
     items = normalize_posts(taken, community_title=title)
     with session_factory() as session:
         added = store_items(session, session.get(Source, source_id), items)

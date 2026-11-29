@@ -13,7 +13,7 @@ from test_telegram_collector import FakeTelegramClient, _add_channel, fake_chann
 from test_vk_collector import FakeVkClient
 
 from alpheus import config
-from alpheus.db.models import FeedItem, OlderPostsRequest, Source
+from alpheus.db.models import FeedItem, FeedItemState, OlderPostsRequest, Source
 from alpheus.db.types import utc_now
 from alpheus.exceptions import VkApiError
 from alpheus.sources.older_posts import (
@@ -287,3 +287,131 @@ def test_api_asks_for_older_posts(
     assert missing.status_code == 404
     assert listed[channel_id]["older_status"] == config.OLDER_STATUS_PENDING
     assert listed[feed_id]["older_status"] is None
+
+
+def _store_saved_post(session_factory: sessionmaker[Session], source_id: int, post_id: int) -> None:
+    """Store one old post of a source as saved, like the settings import does.
+
+    :param session_factory: Session factory of the test database.
+    :param source_id: Id of the source.
+    :param post_id: Platform id of the post.
+    """
+    with session_factory() as session:
+        item = FeedItem(
+            source_id=source_id,
+            external_id=str(post_id),
+            url=f"https://example.org/{post_id}",
+            published_at=utc_now(),
+        )
+        session.add(item)
+        session.flush()
+        session.add(FeedItemState(item_id=item.id, is_saved=True))
+        session.commit()
+
+
+def _stored_ids(session_factory: sessionmaker[Session], source_id: int) -> set[int]:
+    """Return the platform ids of the stored posts of a source.
+
+    :param session_factory: Session factory of the test database.
+    :param source_id: Id of the source.
+    :return: The ids as numbers.
+    """
+    with session_factory() as session:
+        rows = session.scalars(select(FeedItem.external_id).where(FeedItem.source_id == source_id))
+        return {int(row) for row in rows}
+
+
+def _ask_older_vk(client: FakeVkClient, session_factory: sessionmaker[Session], source_id: int) -> None:
+    """Store one request for older posts and let the VK collector handle it.
+
+    :param client: Fake VK client.
+    :param session_factory: Session factory of the test database.
+    :param source_id: Id of the source.
+    """
+    with session_factory() as session:
+        request_older(session, source_id)
+        session.commit()
+    asyncio.run(vk_collector.collect_older_requests(client, session_factory))
+
+
+def test_telegram_older_ignores_an_old_saved_post(
+    session_factory: sessionmaker[Session], no_pause: None
+) -> None:
+    """Continue below the collected block, not below an old saved post (the import case).
+
+    :param session_factory: Session factory of the test database.
+    :param no_pause: Fixture that skips the pauses.
+    """
+    messages = [fake_message(message_id, f"post {message_id}") for message_id in range(1, 121)]
+    client = FakeTelegramClient([fake_channel(100, "News", "news")], {100: messages})
+    source_id = _add_channel(session_factory, 100, "news")
+    _store_saved_post(session_factory, source_id, 5)
+    asyncio.run(telegram_collector.collect_source(client, session_factory, source_id))
+
+    with session_factory() as session:
+        request_older(session, source_id)
+        session.commit()
+    ids = pending_source_ids(session_factory, config.PLATFORM_TELEGRAM)
+    asyncio.run(telegram_collector._collect_older_sources(client, session_factory, ids, None))
+
+    # The block is 71..120; the saved post 5 must not move the start down to 5.
+    assert client.calls[-1]["offset_id"] == 71
+    assert set(range(21, 121)) <= _stored_ids(session_factory, source_id)
+
+
+def test_vk_older_ignores_an_old_saved_post(session_factory: sessionmaker[Session]) -> None:
+    """Close the gap right below the collected block although an old saved post is stored.
+
+    :param session_factory: Session factory of the test database.
+    """
+    client = FakeVkClient([], {-7: [vk_post(post_id) for post_id in range(1, 131)]})
+    source_id = _add_community(session_factory, 7)
+    _store_saved_post(session_factory, source_id, 5)
+    asyncio.run(vk_collector.collect_source(client, session_factory, source_id))
+
+    _ask_older_vk(client, session_factory, source_id)
+
+    # The block is 81..130; the next 50 below it come, newest first.
+    assert set(range(31, 131)) <= _stored_ids(session_factory, source_id)
+
+
+def test_vk_older_with_an_old_pinned_post(session_factory: sessionmaker[Session]) -> None:
+    """An old pinned post stored by the first collection must not stop "Load older".
+
+    :param session_factory: Session factory of the test database.
+    """
+    posts = [vk_post(post_id) for post_id in range(2, 131)]
+    posts.append(vk_post(1, "rules", is_pinned=1))
+    client = FakeVkClient([], {-7: posts})
+    source_id = _add_community(session_factory, 7)
+    asyncio.run(vk_collector.collect_source(client, session_factory, source_id))
+    assert 1 in _stored_ids(session_factory, source_id)
+
+    status = None
+    for _ in range(3):
+        _ask_older_vk(client, session_factory, source_id)
+        with session_factory() as session:
+            status = session.get(OlderPostsRequest, source_id).status
+        if status == config.OLDER_STATUS_EXHAUSTED:
+            break
+
+    assert status == config.OLDER_STATUS_EXHAUSTED
+    assert _stored_ids(session_factory, source_id) == set(range(1, 131))
+
+
+def test_vk_older_after_many_posts_left_the_wall(session_factory: sessionmaker[Session]) -> None:
+    """Start one page higher when more stored posts than the margin left the wall.
+
+    :param session_factory: Session factory of the test database.
+    """
+    posts = [vk_post(post_id) for post_id in range(1, 131)]
+    client = FakeVkClient([], {-7: posts})
+    source_id = _add_community(session_factory, 7)
+    asyncio.run(vk_collector.collect_source(client, session_factory, source_id))
+    # 40 of the 50 stored posts are deleted from the wall.
+    client.walls[-7] = [post for post in posts if not 86 <= post["id"] <= 125]
+
+    _ask_older_vk(client, session_factory, source_id)
+
+    # Without the step back the read would start at post 60 and skip 61..80 for good.
+    assert set(range(31, 81)) <= _stored_ids(session_factory, source_id)

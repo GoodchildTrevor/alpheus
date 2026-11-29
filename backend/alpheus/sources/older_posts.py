@@ -9,11 +9,11 @@ module keeps the requests.
 
 from __future__ import annotations
 
-from sqlalchemy import Integer, cast, func, select
+from sqlalchemy import ColumnElement, Integer, cast, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.db.models import FeedItem, OlderPostsRequest, Source
+from alpheus.db.models import FeedItem, FeedItemState, FolderItem, OlderPostsRequest, Source
 from alpheus.db.types import utc_now
 from alpheus.exceptions import AlpheusError
 
@@ -22,21 +22,51 @@ class OlderPostsError(AlpheusError):
     """Older posts cannot be asked for this source."""
 
 
+def _kept_condition() -> ColumnElement[bool]:
+    """Match the posts the reader saved or filed in a folder by hand.
+
+    Such posts can be far older than the rest of the channel: the cleanup keeps them, and
+    the settings import brings them to a new database. They are not part of the block of
+    newest posts that the regular collection stored.
+
+    :return: SQL condition on ``FeedItem``.
+    """
+    saved = select(FeedItemState.item_id).where(FeedItemState.is_saved.is_(True))
+    return or_(FeedItem.id.in_(saved), FeedItem.id.in_(select(FolderItem.item_id)))
+
+
+def stored_post_ids(session: Session, source_id: int, *, collected_only: bool) -> set[int]:
+    """Return the platform ids of the stored posts of a source.
+
+    :param session: Open database session.
+    :param source_id: Id of the source.
+    :param collected_only: Leave out the saved and hand-filed posts (see
+        :func:`_kept_condition`).
+    :return: The ids as numbers.
+    """
+    statement = select(cast(FeedItem.external_id, Integer)).where(FeedItem.source_id == source_id)
+    if collected_only:
+        statement = statement.where(~_kept_condition())
+    return set(session.scalars(statement))
+
+
 def oldest_stored_id(session: Session, source_id: int) -> int | None:
-    """Return the platform id of the oldest stored post of a source.
+    """Return the platform id of the oldest post of the collected block of a source.
 
     Telegram message ids and VK post ids grow with time, so the smallest id is the oldest
-    post.
+    post. Saved and hand-filed posts are left out: an old kept post would otherwise make
+    "Load older" continue below it and leave the gap above it open. When every stored post
+    is a kept one, the oldest of them is used.
 
     :param session: Open database session.
     :param source_id: Id of the source.
     :return: The id, or ``None`` when the source has no stored posts.
     """
-    return session.scalar(
-        select(func.min(cast(FeedItem.external_id, Integer))).where(
-            FeedItem.source_id == source_id
-        )
+    oldest = select(func.min(cast(FeedItem.external_id, Integer))).where(
+        FeedItem.source_id == source_id
     )
+    collected = session.scalar(oldest.where(~_kept_condition()))
+    return collected if collected is not None else session.scalar(oldest)
 
 
 def request_older(session: Session, source_id: int) -> OlderPostsRequest:
