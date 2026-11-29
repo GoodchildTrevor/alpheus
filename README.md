@@ -349,13 +349,18 @@ python -m alpheus.cli import-settings data/settings.json
 - `compose.yaml` — три сервиса: `api`, `collector`, `web`. Наружу открыт только Caddy (порты 80 и
   8443); API доступен только через Caddy с паролем. Все данные — в томе `alpheus-data` (`/data`:
   база, картинки, `telegram.session`). Лимиты памяти: API 200 МБ, сборщик 300 МБ, Caddy 100 МБ.
-- `deploy/Caddyfile` — сайт на порту 8443 (443 на сервере занят другим сервисом), сертификат Let's Encrypt
-  через порт 80, пароль на весь сайт (`basic_auth`).
+- `deploy/Caddyfile` — сайт на порту 8443 (443 на сервере занят другим сервисом), сертификат
+  Let's Encrypt через порт 80, пароль на весь сайт (`basic_auth`).
 - `.env.example` — все переменные; на сервере копия `.env` с правами 600.
 - `backend/requirements.lock` — точные версии Python-пакетов для образа.
+- `.github/workflows/images.yml` — при каждом пуше в `main` GitHub Actions прогоняет тесты на
+  Linux, собирает оба образа и кладёт их в GHCR: `ghcr.io/<аккаунт>/alpheus-app` и
+  `…/alpheus-web`, теги `latest` и хеш коммита.
 
-Сборка (на ПК, из корня репозитория): `docker compose build`. Запуск (на сервере, рядом с `.env`):
-`docker compose up -d`.
+Сервер ничего не собирает. Рядом с `compose.yaml` лежит `.env` с
+`ALPHEUS_IMAGE_PREFIX=ghcr.io/<аккаунт>/alpheus`, обновление:
+`docker compose pull && docker compose up -d --no-build`. Откат — `ALPHEUS_TAG=<хеш коммита>`.
+Для проверки на ПК: `docker compose build && docker compose up -d` (без `ALPHEUS_IMAGE_PREFIX`).
 
 ## Перерывы в работе сборщика
 

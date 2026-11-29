@@ -1,6 +1,7 @@
 # Alpheus on one small server (1 vCPU, 1 GB RAM).
-#   docker compose build          # on the PC
-#   docker compose up -d          # on the server, next to .env (mode 600)
+#   PC (local test):  docker compose build && docker compose up -d
+#   Server:           docker compose pull && docker compose up -d --no-build
+#                     (images from GHCR: ALPHEUS_IMAGE_PREFIX=ghcr.io/<owner>/alpheus in .env)
 # Only Caddy publishes ports; the API is reachable only through Caddy and its password.
 
 x-logging: &logging
@@ -14,7 +15,7 @@ services:
     build:
       context: .
       target: app
-    image: alpheus-app:${ALPHEUS_TAG:-latest}
+    image: ${ALPHEUS_IMAGE_PREFIX:-alpheus}-app:${ALPHEUS_TAG:-latest}
     restart: unless-stopped
     env_file: .env
     volumes:
@@ -33,7 +34,7 @@ services:
     logging: *logging
 
   collector:
-    image: alpheus-app:${ALPHEUS_TAG:-latest}
+    image: ${ALPHEUS_IMAGE_PREFIX:-alpheus}-app:${ALPHEUS_TAG:-latest}
     command: ["python", "-m", "alpheus.cli", "collect"]
     restart: unless-stopped
     env_file: .env
@@ -51,7 +52,7 @@ services:
     build:
       context: .
       target: web
-    image: alpheus-web:${ALPHEUS_TAG:-latest}
+    image: ${ALPHEUS_IMAGE_PREFIX:-alpheus}-web:${ALPHEUS_TAG:-latest}
     restart: unless-stopped
     # Only what Caddy needs; the other secrets of .env stay out of this container.
     environment:
