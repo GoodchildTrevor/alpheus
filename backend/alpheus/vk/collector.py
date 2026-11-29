@@ -26,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.collection.ingest import store_items
+from alpheus.collection.ingest import NormalizedItem, store_items
 from alpheus.collection.loop_timing import wait_interval
 from alpheus.collection.status import recorded_run
 from alpheus.db.models import Source
@@ -254,9 +254,10 @@ async def collect_older(
     the block the regular collection stored: its size minus ``config.VK_OLDER_OFFSET_MARGIN``,
     at most ``config.VK_WALL_MAX_PAGES`` pages. Saved and hand-filed posts do not count for
     that position, because they can be far older than the block (kept by the cleanup or
-    imported). Every post that is not stored yet is taken, so a gap inside the read pages
-    is closed too. When the first page lies wholly below the block (more posts than the
-    margin were deleted from the wall), reading starts one page higher. The position of
+    imported). Every post that is not stored yet and that the feed keeps (not an ad, not
+    empty) is taken, so a gap inside the read pages is closed too. When the first page lies
+    wholly below the block (more posts than the margin were deleted from the wall), reading
+    starts one page higher. The position of
     the regular collection does not change.
 
     :param client: VK API client.
@@ -280,7 +281,7 @@ async def collect_older(
     page_size = config.VK_WALL_PAGE_SIZE
     offset = max(0, len(block) - config.VK_OLDER_OFFSET_MARGIN)
     block_start, block_end = min(block), max(block)
-    older: dict[int, dict[str, Any]] = {}
+    older: dict[int, NormalizedItem] = {}
     wall_ended = False
     for page_number in range(config.VK_WALL_MAX_PAGES):
         page = await client.get_wall(owner_id, count=page_size, offset=offset)
@@ -295,11 +296,14 @@ async def collect_older(
             # Below the block already: the posts between it and this page would be skipped.
             offset = max(0, offset - page_size)
             continue
-        # Posts newer than the block belong to the regular collection.
+        # Posts newer than the block belong to the regular collection. Posts the feed skips
+        # (ads, empty posts) are never stored, so they must not take places in the batch.
+        candidates = [
+            post for post in history if post["id"] not in stored and post["id"] < block_end
+        ]
         older.update(
-            (post["id"], post)
-            for post in history
-            if post["id"] not in stored and post["id"] < block_end
+            (int(item.external_id), item)
+            for item in normalize_posts(candidates, community_title=title)
         )
         if len(page) < page_size:
             wall_ended = True
@@ -309,11 +313,12 @@ async def collect_older(
         offset += page_size
 
     # Newest first: a gap right below the block is closed before deeper posts are taken.
-    taken = sorted(older.values(), key=lambda post: post["id"], reverse=True)
+    taken = sorted(older.values(), key=lambda item: int(item.external_id), reverse=True)
     taken = taken[: config.OLDER_POSTS_LIMIT]
-    items = normalize_posts(taken, community_title=title)
+    # Stored from the oldest to the newest, as ``normalize_posts`` orders them.
+    taken.reverse()
     with session_factory() as session:
-        added = store_items(session, session.get(Source, source_id), items)
+        added = store_items(session, session.get(Source, source_id), taken)
         session.commit()
     return added, wall_ended and len(taken) == len(older)
 

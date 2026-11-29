@@ -417,3 +417,25 @@ def test_vk_older_after_many_posts_left_the_wall(session_factory: sessionmaker[S
 
     # Without the step back the read would start at post 60 and skip 61..80 for good.
     assert set(range(31, 81)) <= _stored_ids(session_factory, source_id)
+
+
+def test_vk_older_ads_do_not_take_places(session_factory: sessionmaker[Session]) -> None:
+    """Fill the batch with stored posts: ads below the block are skipped, not counted.
+
+    :param session_factory: Session factory of the test database.
+    """
+    posts = [
+        vk_post(post_id, marked_as_ads=int(post_id <= 120 and post_id % 3 == 0))
+        for post_id in range(1, 201)
+    ]
+    client = FakeVkClient([], {-7: posts})
+    source_id = _add_community(session_factory, 7)
+    asyncio.run(vk_collector.collect_source(client, session_factory, source_id))
+
+    _ask_older_vk(client, session_factory, source_id)
+
+    # The block is 151..200; the 50 newest real posts below it come, ads 102..120 do not
+    # use up places in the batch.
+    stored = _stored_ids(session_factory, source_id)
+    assert len(stored) == 100
+    assert {post_id for post_id in range(98, 151) if post_id % 3 or post_id > 120} <= stored
