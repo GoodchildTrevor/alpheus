@@ -346,11 +346,13 @@ python -m alpheus.cli import-settings data/settings.json
 
 - `Dockerfile` собирает два образа: `app` (бэкенд; он же API и сборщик) и `web` (Caddy со
   собранным фронтендом: HTTPS, пароль сайта, статика, `/api` → API).
-- `compose.yaml` — три сервиса: `api`, `collector`, `web`. Наружу открыт только Caddy (порты 80 и
-  8443); API доступен только через Caddy с паролем. Все данные — в томе `alpheus-data` (`/data`:
+- `compose.yaml` — три сервиса: `api`, `collector`, `web`. Наружу открыт только Caddy (порт 80 и
+  порт HTTPS); API доступен только через Caddy с паролем. Все данные — в томе `alpheus-data` (`/data`:
   база, картинки, `telegram.session`). Лимиты памяти: API 200 МБ, сборщик 300 МБ, Caddy 100 МБ.
-- `deploy/Caddyfile` — сайт на порту 8443 (443 на сервере занят другим сервисом), сертификат
-  Let's Encrypt через порт 80, пароль на весь сайт (`basic_auth`).
+- `deploy/Caddyfile` — сайт на порту `ALPHEUS_HTTPS_PORT` (по умолчанию 443; если 443 на
+  сервере уже занят другим сервисом, задайте, например, 8443 — адрес тогда
+  `https://<домен>:8443`), сертификат Let's Encrypt через порт 80, пароль на весь сайт
+  (`basic_auth`).
 - `.env.example` — все переменные; на сервере копия `.env` с правами 600.
 - `backend/requirements.lock` — точные версии Python-пакетов для образа.
 - `.github/workflows/images.yml` — при каждом пуше в `main` GitHub Actions прогоняет тесты на

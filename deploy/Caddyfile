@@ -1,13 +1,15 @@
 # Caddy in front of Alpheus: HTTPS, the site password, the frontend files and /api.
 # Values come from the environment of the "web" service (compose.yaml, from .env).
 {
-	# Another service holds port 443 on the server, so the site answers on 8443.
-	https_port 8443
+	# HTTPS port: ALPHEUS_HTTPS_PORT from .env, 443 when unset. Another port is for a server
+	# where a different service already holds 443.
+	https_port {$ALPHEUS_HTTPS_PORT:443}
 }
 
-{$ALPHEUS_DOMAIN}:8443 {
+{$ALPHEUS_DOMAIN}:{$ALPHEUS_HTTPS_PORT:443} {
 	# The certificate check of Let's Encrypt comes on port 80 (HTTP challenge). The
-	# TLS-ALPN challenge would come on port 443 and reach that service, so it is switched off.
+	# TLS-ALPN challenge always comes on port 443, which may belong to another service, so
+	# it is switched off.
 	tls {
 		issuer acme {
 			disable_tlsalpn_challenge

@@ -59,9 +59,12 @@ services:
       ALPHEUS_DOMAIN: ${ALPHEUS_DOMAIN:?set ALPHEUS_DOMAIN in .env}
       ALPHEUS_WEB_USER: ${ALPHEUS_WEB_USER:?set ALPHEUS_WEB_USER in .env}
       ALPHEUS_WEB_PASSWORD_HASH: ${ALPHEUS_WEB_PASSWORD_HASH:?set ALPHEUS_WEB_PASSWORD_HASH in .env}
+      ALPHEUS_HTTPS_PORT: ${ALPHEUS_HTTPS_PORT:-443}
     ports:
+      # Port 80: the Let's Encrypt check and the redirect from http://.
       - "80:80"
-      - "8443:8443"
+      # The same HTTPS port inside and outside, so Caddy's redirects point to the right one.
+      - "${ALPHEUS_HTTPS_PORT:-443}:${ALPHEUS_HTTPS_PORT:-443}"
     volumes:
       - caddy-data:/data
       - caddy-config:/config
