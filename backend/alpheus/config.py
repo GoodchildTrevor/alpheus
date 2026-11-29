@@ -108,6 +108,9 @@ OLDER_STATUS_MAX_LENGTH = 16
 # position of the oldest stored post: the number of stored posts minus this margin, which
 # covers posts deleted from the wall since they were stored.
 VK_OLDER_OFFSET_MARGIN = 20
+# Posts read twice at the border of two wall pages while loading older posts, so a post
+# deleted above between two wall.get calls does not push a post past the border unseen.
+VK_OLDER_PAGE_OVERLAP = 5
 
 # Cleanup of old posts (ENV_KEEP_DAYS). Saved posts and posts filed in a folder by hand are
 # kept; a switched-off source left without posts is deleted with them.

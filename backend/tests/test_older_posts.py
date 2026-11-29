@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import pytest
 from factories import fake_message, vk_post
@@ -439,3 +440,73 @@ def test_vk_older_ads_do_not_take_places(session_factory: sessionmaker[Session])
     stored = _stored_ids(session_factory, source_id)
     assert len(stored) == 100
     assert {post_id for post_id in range(98, 151) if post_id % 3 or post_id > 120} <= stored
+
+
+def test_vk_older_after_the_recent_posts_were_saved(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """Load older posts although only an old pinned post is left unsaved in the block.
+
+    :param session_factory: Session factory of the test database.
+    """
+    posts = [vk_post(post_id) for post_id in range(2, 101)]
+    posts.append(vk_post(1, "rules", is_pinned=1))
+    client = FakeVkClient([], {-7: posts})
+    source_id = _add_community(session_factory, 7)
+    asyncio.run(vk_collector.collect_source(client, session_factory, source_id))
+    with session_factory() as session:
+        recent = session.scalars(
+            select(FeedItem.id).where(FeedItem.source_id == source_id, FeedItem.external_id != "1")
+        )
+        session.add_all(FeedItemState(item_id=item_id, is_saved=True) for item_id in recent)
+        session.commit()
+
+    _ask_older_vk(client, session_factory, source_id)
+
+    # The upper bound is the newest stored post, not the pinned post 1.
+    assert set(range(1, 101)) == _stored_ids(session_factory, source_id)
+
+
+class _DeletingVkClient(FakeVkClient):
+    """Fake VK client that deletes one post from the wall after the first wall.get call."""
+
+    def __init__(self, *args: Any, deleted_id: int, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.deleted_id = deleted_id
+        self.older_calls = 0
+
+    async def get_wall(self, owner_id: int, *, count: int, offset: int = 0) -> list[dict[str, Any]]:
+        """Return a page; after the first call of a request the post is gone from the wall.
+
+        :param owner_id: Id of the wall owner.
+        :param count: Number of posts to return.
+        :param offset: Number of posts to skip.
+        :return: The requested page.
+        """
+        page = await super().get_wall(owner_id, count=count, offset=offset)
+        if offset > 0:
+            self.older_calls += 1
+            if self.older_calls == 1:
+                self.walls[owner_id] = [
+                    post for post in self.walls[owner_id] if post["id"] != self.deleted_id
+                ]
+        return page
+
+
+def test_vk_older_post_deleted_between_two_pages(session_factory: sessionmaker[Session]) -> None:
+    """A post deleted above between two calls must not push a post past the page border.
+
+    :param session_factory: Session factory of the test database.
+    """
+    client = _DeletingVkClient(
+        [], {-7: [vk_post(post_id) for post_id in range(1, 101)]}, deleted_id=100
+    )
+    source_id = _add_community(session_factory, 7)
+    asyncio.run(vk_collector.collect_source(client, session_factory, source_id))
+
+    _ask_older_vk(client, session_factory, source_id)
+
+    # Pages at offsets 30 and 80 without the overlap: post 20 moves to offset 79 and is lost.
+    assert set(range(1, 101)) == _stored_ids(session_factory, source_id)
+    with session_factory() as session:
+        assert session.get(OlderPostsRequest, source_id).status == config.OLDER_STATUS_EXHAUSTED

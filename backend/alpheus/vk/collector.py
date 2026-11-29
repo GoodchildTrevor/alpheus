@@ -257,8 +257,11 @@ async def collect_older(
     imported). Every post that is not stored yet and that the feed keeps (not an ad, not
     empty) is taken, so a gap inside the read pages is closed too. When the first page lies
     wholly below the block (more posts than the margin were deleted from the wall), reading
-    starts one page higher. The position of
-    the regular collection does not change.
+    starts one page higher. Pages overlap by ``config.VK_OLDER_PAGE_OVERLAP`` posts, so a
+    post deleted above between two calls does not push a post past a page border unseen.
+    Only posts older than the newest stored one are taken, saved posts included: if the
+    reader saved the recent posts, the block alone could leave only an old pinned post as
+    the upper bound. The position of the regular collection does not change.
 
     :param client: VK API client.
     :param session_factory: Factory of database sessions.
@@ -280,7 +283,7 @@ async def collect_older(
 
     page_size = config.VK_WALL_PAGE_SIZE
     offset = max(0, len(block) - config.VK_OLDER_OFFSET_MARGIN)
-    block_start, block_end = min(block), max(block)
+    block_start, newest_stored = min(block), max(stored)
     older: dict[int, NormalizedItem] = {}
     wall_ended = False
     for page_number in range(config.VK_WALL_MAX_PAGES):
@@ -296,10 +299,10 @@ async def collect_older(
             # Below the block already: the posts between it and this page would be skipped.
             offset = max(0, offset - page_size)
             continue
-        # Posts newer than the block belong to the regular collection. Posts the feed skips
-        # (ads, empty posts) are never stored, so they must not take places in the batch.
+        # Posts newer than the stored ones belong to the regular collection. Posts the feed
+        # skips (ads, empty posts) are never stored, so they must not take places in the batch.
         candidates = [
-            post for post in history if post["id"] not in stored and post["id"] < block_end
+            post for post in history if post["id"] not in stored and post["id"] < newest_stored
         ]
         older.update(
             (int(item.external_id), item)
@@ -310,7 +313,7 @@ async def collect_older(
             break
         if len(older) >= config.OLDER_POSTS_LIMIT:
             break
-        offset += page_size
+        offset += page_size - config.VK_OLDER_PAGE_OVERLAP
 
     # Newest first: a gap right below the block is closed before deeper posts are taken.
     taken = sorted(older.values(), key=lambda item: int(item.external_id), reverse=True)
