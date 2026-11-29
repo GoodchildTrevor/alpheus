@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -13,7 +14,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from alpheus import config
 from alpheus.db.models import FeedItem, Source
 from alpheus.rss import collector
-from alpheus.rss.feeds import FeedError, find_feed, html_to_text, open_http, parse_feed
+from alpheus.rss.feeds import (
+    FeedEntry,
+    FeedError,
+    find_feed,
+    html_to_text,
+    open_http,
+    parse_feed,
+)
 
 RSS = """<?xml version="1.0"?>
 <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
@@ -195,3 +203,24 @@ def test_first_collection_follows_the_backfill_setting(
             )
 
     assert asyncio.run(collect()) == 1
+
+
+def test_relative_links_and_images_are_resolved_against_the_feed() -> None:
+    """A relative entry link or image address points to the site, not to Alpheus."""
+    entry = FeedEntry(
+        entry_id="1",
+        title="Post",
+        link="/posts/1",
+        published_at=None,
+        summary="",
+        image="img/1.jpg",
+    )
+    now = datetime(2026, 11, 29, tzinfo=UTC)
+
+    [item] = collector.normalize_entries(
+        [entry], "https://blog.example", now, base_url="https://blog.example/feeds/all.xml"
+    )
+
+    assert item.url == "https://blog.example/posts/1"
+    assert item.raw["link"] == "https://blog.example/posts/1"
+    assert item.raw["image"] == "https://blog.example/feeds/img/1.jpg"

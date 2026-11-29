@@ -13,6 +13,7 @@ import asyncio
 import hashlib
 import logging
 from datetime import UTC, datetime
+from urllib.parse import urljoin
 
 import httpx
 from sqlalchemy import select
@@ -66,27 +67,32 @@ def _text(entry: FeedEntry) -> str:
 
 
 def normalize_entries(
-    entries: list[FeedEntry], fallback_url: str, now: datetime
+    entries: list[FeedEntry], fallback_url: str, now: datetime, base_url: str | None = None
 ) -> list[NormalizedItem]:
     """Turn feed entries into items in the common shape.
 
     :param entries: Entries of one feed.
     :param fallback_url: Link used for an entry without its own link (the site).
     :param now: Date used for an entry without a date.
+    :param base_url: Address of the feed; relative links and image addresses are resolved
+        against it (``fallback_url`` when it is ``None``). Without this a relative link
+        would open on the Alpheus site.
     :return: One item per entry that has an id.
     """
+    base = base_url or fallback_url
     items = []
     for entry in entries:
         if not entry.entry_id:
             continue
-        raw = {"title": entry.title, "link": entry.link}
+        link = urljoin(base, entry.link) if entry.link else None
+        raw = {"title": entry.title, "link": link}
         if entry.image:
-            raw["image"] = entry.image
+            raw["image"] = urljoin(base, entry.image)
         items.append(
             NormalizedItem(
                 external_id=_external_id(entry),
                 text=_text(entry),
-                url=entry.link or fallback_url,
+                url=link or fallback_url,
                 published_at=entry.published_at or now,
                 raw=raw,
             )
@@ -126,7 +132,7 @@ async def collect_source(
     body, _ = await download(client, feed_url)
     feed = parse_feed(body)
     now = datetime.now(UTC)
-    items = normalize_entries(feed.entries, site_url, now)
+    items = normalize_entries(feed.entries, site_url, now, base_url=feed_url)
     if first_time:
         items = sorted(items, key=lambda item: item.published_at, reverse=True)
         items = items[: backfill_limit or config.RSS_BACKFILL_LIMIT]
