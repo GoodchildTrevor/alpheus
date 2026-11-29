@@ -3,6 +3,7 @@ name = "alpheus"
 version = "0.1.0"
 description = "Personal news feed: collects posts from Telegram (later VK and LinkedIn) into one feed."
 requires-python = ">=3.12"
+license = { text = "MIT" }
 dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
