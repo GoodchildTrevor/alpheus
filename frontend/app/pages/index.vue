@@ -53,6 +53,9 @@ const items = ref<FeedItem[]>([])
 const nextCursor = ref<string | null>(null)
 const loading = ref(false)
 const errorMessage = ref<string | null>(null)
+// Only a failed feed page hides the feed-end box; other failed requests (counts, "Load
+// older") show their error without taking the box and its buttons away.
+const feedFailed = ref(false)
 const sources = ref<Source[]>([])
 const managing = ref(false)
 const sentinel = ref<HTMLElement | null>(null)
@@ -291,15 +294,16 @@ const openSource = computed(() =>
   sourceId.value === null ? null : sources.value.find(source => source.id === sourceId.value) ?? null,
 )
 
-// The feed-end box: shown when the list is fully loaded, in All and Unread only.
+// The feed-end box: shown when the list is fully loaded, in All and Unread only. An open
+// channel always gets it, so "Load older" stays reachable when all its posts are hidden.
 const showFeedEnd = computed(() =>
   !loading.value
   && !nextCursor.value
-  && !errorMessage.value
+  && !feedFailed.value
   && view.value !== 'saved'
   && !eventsOnly.value
   && !searchQuery.value
-  && (items.value.length > 0 || view.value === 'unread'),
+  && (items.value.length > 0 || view.value === 'unread' || openSource.value !== null),
 )
 
 async function loadOlder() {
@@ -330,7 +334,14 @@ watch(() => openSource.value?.older_status, (state, previous) => {
   }
   stopOlderPolling()
   if (previous === 'pending') {
-    loadFeed(false, true)
+    // A feed request in flight brings a fresh list anyway; a tail request now would drop
+    // it and use the cursor of the previous filter.
+    if (!loading.value) {
+      // With only the first page loaded, it is read again whole: added at the end, its
+      // newest posts would show below the old ones.
+      if (lastPageCursor === null) loadFeed(true)
+      else loadFeed(false, true)
+    }
     loadCounts()
   }
 })
@@ -351,6 +362,7 @@ async function loadFeed(reset: boolean, tail = false) {
   const cursor = reset ? null : tail ? lastPageCursor : nextCursor.value
   loading.value = true
   errorMessage.value = null
+  feedFailed.value = false
   try {
     const page = await api.fetchFeed({
       view: view.value,
@@ -376,7 +388,10 @@ async function loadFeed(reset: boolean, tail = false) {
     nextCursor.value = page.next_cursor
   }
   catch (error) {
-    if (request === latestRequest) errorMessage.value = describeError(error)
+    if (request === latestRequest) {
+      errorMessage.value = describeError(error)
+      feedFailed.value = true
+    }
   }
   finally {
     if (request === latestRequest) loading.value = false
@@ -702,6 +717,10 @@ function onMutedChanged() {
 
 watch(groupEvents, (grouped) => {
   try {
+    // The old list goes at once: if the new page fails, paging and "Mark shown as read"
+    // must not act on posts of the previous feed under the new heading.
+    items.value = []
+    nextCursor.value = null
     localStorage.setItem(GROUP_EVENTS_SETTING_KEY, grouped ? '1' : '0')
   }
   catch {
@@ -955,7 +974,7 @@ onBeforeUnmount(() => {
       />
 
       <p
-        v-if="!loading && !items.length && !errorMessage && !(showFeedEnd && sources.length)"
+        v-if="!loading && !items.length && !errorMessage && !(showFeedEnd && sources.length && view === 'unread')"
         class="notice"
       >
         {{ emptyText }}
