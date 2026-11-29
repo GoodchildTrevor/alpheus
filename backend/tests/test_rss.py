@@ -224,3 +224,9 @@ def test_relative_links_and_images_are_resolved_against_the_feed() -> None:
     assert item.url == "https://blog.example/posts/1"
     assert item.raw["link"] == "https://blog.example/posts/1"
     assert item.raw["image"] == "https://blog.example/feeds/img/1.jpg"
+
+
+def test_socks4_proxy_is_refused_for_sites() -> None:
+    """httpx has no SOCKS4 support: say so instead of failing deep in a request."""
+    with pytest.raises(FeedError, match="socks4 works only for Telegram"):
+        open_http(proxy="socks4://127.0.0.1:1080")

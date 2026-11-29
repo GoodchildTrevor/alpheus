@@ -282,7 +282,12 @@ def open_http(
     :param transport: Replacement transport; tests pass a mock.
     :param proxy: Proxy URL, or ``None`` for a direct connection.
     :return: Client that follows redirects and sends ``config.RSS_USER_AGENT``.
+    :raises FeedError: If the proxy is a SOCKS4 one: httpx supports only http:// and
+        socks5:// proxies (socks5 through the ``socksio`` package), while Telegram also
+        takes socks4.
     """
+    if proxy and proxy.lower().startswith("socks4"):
+        raise FeedError("Sites need an http:// or socks5:// proxy; socks4 works only for Telegram")
     return httpx.AsyncClient(
         transport=transport,
         proxy=proxy,

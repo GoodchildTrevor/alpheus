@@ -13,7 +13,7 @@ dependencies = [
     # Telethon needs python-socks to connect through a SOCKS or HTTP proxy.
     "python-socks[asyncio]>=2.4",
     # HTTP client of the VK collector; FastAPI's TestClient needs it too.
-    "httpx>=0.27",
+    "httpx[socks]>=0.27",
     # Keys in the operating system's credential store (Windows Credential Manager).
     # Without a usable store (Docker) the keys come from environment variables.
     "keyring>=24",
