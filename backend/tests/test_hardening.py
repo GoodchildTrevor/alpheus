@@ -391,7 +391,10 @@ def test_system_proxy_is_read_each_time(monkeypatch: pytest.MonkeyPatch) -> None
     """
     registry = {"https": "http://127.0.0.1:52087", "http": "http://127.0.0.1:52087"}
     monkeypatch.setattr(proxy_port.sys, "platform", "win32")
-    monkeypatch.setattr(proxy_port.urllib.request, "getproxies_registry", lambda: registry)
+    # The registry reader exists only in Windows Python; on Linux (CI) it is added here.
+    monkeypatch.setattr(
+        proxy_port.urllib.request, "getproxies_registry", lambda: registry, raising=False
+    )
 
     assert proxy_port.current_proxy(config.TELEGRAM_PROXY_SYSTEM, "xray") == "http://127.0.0.1:52087"
     # Another VPN app switched on: the next connection takes its port.
