@@ -226,6 +226,28 @@ def test_relative_links_and_images_are_resolved_against_the_feed() -> None:
     assert item.raw["image"] == "https://blog.example/feeds/img/1.jpg"
 
 
+def test_malformed_entry_link_does_not_stop_the_feed() -> None:
+    """A link that urljoin cannot read is kept as it is; the other entries still come."""
+    entries = [
+        FeedEntry(
+            entry_id="1",
+            title="Bad",
+            link="http://[broken/post",
+            published_at=None,
+            summary="",
+            image="http://[broken/1.jpg",
+        ),
+        FeedEntry(entry_id="2", title="Good", link="/posts/2", published_at=None, summary=""),
+    ]
+    now = datetime(2026, 11, 29, tzinfo=UTC)
+
+    bad, good = collector.normalize_entries(entries, "https://blog.example", now)
+
+    assert bad.url == "http://[broken/post"
+    assert bad.raw["image"] == "http://[broken/1.jpg"
+    assert good.url == "https://blog.example/posts/2"
+
+
 def test_socks4_proxy_is_refused_for_sites() -> None:
     """httpx has no SOCKS4 support: say so instead of failing deep in a request."""
     with pytest.raises(FeedError, match="socks4 works only for Telegram"):

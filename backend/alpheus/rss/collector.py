@@ -66,6 +66,20 @@ def _text(entry: FeedEntry) -> str:
     return text
 
 
+def _absolute(base: str, address: str) -> str:
+    """Resolve a link of an entry against the feed address.
+
+    :param base: Address of the feed.
+    :param address: Link or image address as the feed gives it.
+    :return: Absolute address; a malformed one (for example ``http://[broken``) as it is,
+        so one bad entry does not stop the whole feed.
+    """
+    try:
+        return urljoin(base, address)
+    except ValueError:
+        return address
+
+
 def normalize_entries(
     entries: list[FeedEntry], fallback_url: str, now: datetime, base_url: str | None = None
 ) -> list[NormalizedItem]:
@@ -84,10 +98,10 @@ def normalize_entries(
     for entry in entries:
         if not entry.entry_id:
             continue
-        link = urljoin(base, entry.link) if entry.link else None
+        link = _absolute(base, entry.link) if entry.link else None
         raw = {"title": entry.title, "link": link}
         if entry.image:
-            raw["image"] = urljoin(base, entry.image)
+            raw["image"] = _absolute(base, entry.image)
         items.append(
             NormalizedItem(
                 external_id=_external_id(entry),
