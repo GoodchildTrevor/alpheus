@@ -321,7 +321,9 @@ def _stored_ids(session_factory: sessionmaker[Session], source_id: int) -> set[i
         return {int(row) for row in rows}
 
 
-def _ask_older_vk(client: FakeVkClient, session_factory: sessionmaker[Session], source_id: int) -> None:
+def _ask_older_vk(
+    client: FakeVkClient, session_factory: sessionmaker[Session], source_id: int
+) -> None:
     """Store one request for older posts and let the VK collector handle it.
 
     :param client: Fake VK client.

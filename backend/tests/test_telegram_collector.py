@@ -462,3 +462,32 @@ def test_first_collection_follows_the_backfill_setting(
     asyncio.run(collector.collect_source(client, session_factory, source_id, backfill_limit=2))
 
     assert [call["limit"] for call in client.calls] == [2, config.TELEGRAM_BATCH_LIMIT]
+
+
+def test_cycle_fails_when_no_channel_is_collected(
+    session_factory: sessionmaker[Session], no_pause: None
+) -> None:
+    """Report a failed cycle when every channel fails, so the sidebar shows the problem.
+
+    :param session_factory: Session factory of the test database.
+    :param no_pause: Fixture that skips the pauses.
+    """
+    client = FakeTelegramClient([fake_channel(100, "Broken", "broken")], {})
+    client.failing_channels = {100}
+    _add_channel(session_factory, 100, "broken")
+
+    with pytest.raises(collector.TelegramCycleError, match="1 tried"):
+        asyncio.run(collector.run_cycle(client, session_factory))
+
+
+def test_cycle_without_switched_on_channels_succeeds(
+    session_factory: sessionmaker[Session], no_pause: None
+) -> None:
+    """A cycle with nothing to collect is not a failure.
+
+    :param session_factory: Session factory of the test database.
+    :param no_pause: Fixture that skips the pauses.
+    """
+    client = FakeTelegramClient([], {})
+
+    assert asyncio.run(collector.run_cycle(client, session_factory)) == 0

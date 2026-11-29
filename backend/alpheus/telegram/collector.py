@@ -44,6 +44,10 @@ class ChannelLinkError(AlpheusError):
     """A link added by the reader does not lead to a public broadcast channel."""
 
 
+class TelegramCycleError(AlpheusError):
+    """No channel was collected in a cycle although some are switched on."""
+
+
 def _channel_handle(entity: Any) -> str | None:
     """Return the public username of a channel.
 
@@ -366,6 +370,9 @@ async def run_cycle(
     :param backfill_limit: Messages taken from a never collected channel; ``None`` = the
         default.
     :return: Number of feed items added in the cycle.
+    :raises TelegramCycleError: If no channel was collected although some are switched on
+        (for example, every request failed after the proxy stopped), so the sidebar does
+        not show Telegram as healthy.
     """
     await resolve_pending(client, session_factory)
 
@@ -382,9 +389,13 @@ async def run_cycle(
             )
         )
 
-    added_total = await _collect_sources(
+    added_total, collected = await _collect_sources(
         client, session_factory, source_ids, media_dir, backfill_limit
     )
+    if source_ids and not collected:
+        raise TelegramCycleError(
+            f"No Telegram channel was collected in this cycle ({len(source_ids)} tried)"
+        )
     logger.info(
         "Telegram cycle finished: %d sources, %d new items", len(source_ids), added_total
     )
@@ -397,7 +408,7 @@ async def _collect_sources(
     source_ids: list[int],
     media_dir: Path | None,
     backfill_limit: int | None = None,
-) -> int:
+) -> tuple[int, int]:
     """Collect the given sources one after another; a failure is stored on its source.
 
     :param client: Connected, signed-in Telethon client.
@@ -406,14 +417,16 @@ async def _collect_sources(
     :param media_dir: Folder for image previews; ``None`` stores the posts without them.
     :param backfill_limit: Messages taken from a never collected channel; ``None`` = the
         default.
-    :return: Number of feed items added.
+    :return: Number of feed items added and number of sources collected without an error.
     """
     added_total = 0
+    collected = 0
     for source_id in source_ids:
         try:
             added_total += await collect_source(
                 client, session_factory, source_id, media_dir, backfill_limit
             )
+            collected += 1
         except FloodWaitError as err:
             # Telegram asked for a pause longer than Telethon waits by itself. Obey it;
             # the channel is collected again in the next cycle.
@@ -426,7 +439,7 @@ async def _collect_sources(
             logger.exception("Collection of source %d failed", source_id)
             record_source_error(session_factory, source_id, err)
         await asyncio.sleep(config.TELEGRAM_CHANNEL_PAUSE_SECONDS)
-    return added_total
+    return added_total, collected
 
 
 async def run_collector(
@@ -540,7 +553,7 @@ async def collect_new_sources(settings: Settings, session_factory: sessionmaker[
                     )
                 )
             )
-        added = await _collect_sources(
+        added, _ = await _collect_sources(
             client, session_factory, source_ids, settings.media_dir, settings.backfill_limit
         )
     logger.info("Collected %d new Telegram sources: %d items", len(source_ids), added)
