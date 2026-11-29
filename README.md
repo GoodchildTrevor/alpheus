@@ -1,5 +1,9 @@
 # Alpheus
 
+> **In English:** Alpheus is a personal feed reader. It collects posts from Telegram channels, VK
+> communities and RSS/Atom feeds into one chronological timeline, without ranking algorithms or
+> recommendations. The rest of this README is in Russian.
+
 Личная лента: собирает посты из Telegram-каналов и сообществ VK (позже — LinkedIn) в одну
 хронологическую ленту без алгоритмов и рекомендаций.
 
