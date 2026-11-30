@@ -154,6 +154,47 @@ def test_old_posts_go_and_kept_posts_stay(
     assert _count(session_factory, Event) == 0
 
 
+def test_events_that_keep_saved_posts_are_fixed(
+    session_factory: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """Delete an event left with one source; recount an event that still has two.
+
+    :param session_factory: Session factory of the test database.
+    :param tmp_path: Temporary folder used as the media folder.
+    """
+    with session_factory() as session:
+        first, second, third = (_source(session, title) for title in ("a", "b", "c"))
+        lone_saved = _post(session, first, 1, OLD)
+        gone = _post(session, second, 2, OLD)
+        kept = [_post(session, first, 3, OLD), _post(session, second, 4, RECENT)]
+        gone_too = _post(session, third, 5, OLD)
+        session.add_all(
+            FeedItemState(item_id=item.id, is_saved=True) for item in (lone_saved, kept[0])
+        )
+        events = []
+        for members in ([lone_saved, gone], [*kept, gone_too]):
+            event = Event(
+                title="Event",
+                first_published_at=OLD,
+                last_published_at=OLD,
+                item_count=len(members),
+                source_count=len(members),
+            )
+            session.add(event)
+            session.flush()
+            session.add_all(EventItem(event_id=event.id, item_id=item.id) for item in members)
+            events.append(event.id)
+        session.commit()
+
+    clean_up(session_factory, KEEP_DAYS, tmp_path, now=NOW)
+
+    with session_factory() as session:
+        assert session.get(Event, events[0]) is None
+        assert session.scalar(select(EventItem).where(EventItem.item_id == lone_saved.id)) is None
+        rest = session.get(Event, events[1])
+        assert (rest.item_count, rest.source_count) == (2, 2)
+
+
 def test_dry_run_changes_nothing(session_factory: sessionmaker[Session], tmp_path: Path) -> None:
     """Count what would go and keep everything.
 

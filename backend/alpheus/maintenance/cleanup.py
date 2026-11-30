@@ -42,6 +42,7 @@ from alpheus.db.models import (
     Source,
 )
 from alpheus.db.types import utc_now
+from alpheus.events.grouping import settle_event
 from alpheus.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -232,10 +233,17 @@ def clean_up(
     previews: list[str] = []
     with session_factory() as session:
         item_ids = old_item_ids(session, cutoff)
+        touched_events: set[int] = set()
         for start in range(0, len(item_ids), config.CLEANUP_BATCH_SIZE):
             batch = item_ids[start : start + config.CLEANUP_BATCH_SIZE]
             previews.extend(_preview_paths(session, batch))
+            touched_events.update(
+                session.scalars(select(EventItem.event_id).where(EventItem.item_id.in_(batch)))
+            )
             _delete_items(session, batch)
+        # An event that keeps a saved post must not count the deleted ones.
+        for event_id in touched_events:
+            settle_event(session, event_id)
         session.execute(delete(Event).where(~exists().where(EventItem.event_id == Event.id)))
         result.posts = len(item_ids)
         result.sources = _delete_empty_switched_off_sources(session, cutoff)

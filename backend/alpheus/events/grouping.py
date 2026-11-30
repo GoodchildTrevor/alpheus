@@ -724,17 +724,32 @@ def _detach(session: Session, item_id: int) -> None:
     link = session.get(EventItem, item_id)
     if link is None:
         return
-    event = session.get(Event, link.event_id)
+    event_id = link.event_id
     session.delete(link)
     session.flush()
+    settle_event(session, event_id)
+
+
+def settle_event(session: Session, event_id: int) -> None:
+    """Fix an event after it lost posts, also one the rebuild no longer changes.
+
+    The event is deleted when fewer than ``config.EVENTS_MIN_SOURCES`` sources remain;
+    otherwise its counts are updated.
+
+    :param session: Open database session.
+    :param event_id: Id of the event; a deleted event is skipped.
+    """
+    event = session.get(Event, event_id)
+    if event is None:
+        return
     remaining = session.execute(
         select(EventItem.item_id, FeedItem.source_id)
         .join(FeedItem, FeedItem.id == EventItem.item_id)
-        .where(EventItem.event_id == event.id)
+        .where(EventItem.event_id == event_id)
     ).all()
     sources = {source_id for _, source_id in remaining}
     if len(sources) < config.EVENTS_MIN_SOURCES:
-        session.execute(delete(EventItem).where(EventItem.event_id == event.id))
+        session.execute(delete(EventItem).where(EventItem.event_id == event_id))
         session.delete(event)
     else:
         event.item_count = len(remaining)
