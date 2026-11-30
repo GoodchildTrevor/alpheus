@@ -18,8 +18,16 @@ export interface EventInfo {
   item_ids: number[]
 }
 
-// An event a post could be added to, with the post's similarity to its centre (0..1).
-export interface EventCandidate extends EventInfo {
+// An event a post could be added to, or a post in no event it could start one with, with
+// the post's similarity to the event's centre or to the other post (0..1).
+export interface EventCandidate {
+  // Null for a post in no event.
+  event_id: number | null
+  // Null for an event.
+  item_id: number | null
+  title: string
+  item_count: number
+  source_titles: string[]
   similarity: number
 }
 

@@ -141,10 +141,14 @@ async function loadCandidates(event: Event) {
   }
 }
 
-async function addToEvent(eventId: number) {
+// An event takes the post in; a post in no event starts a new event with it.
+async function addToEvent(candidate: EventCandidate) {
   eventChangeError.value = null
   try {
-    await api.addItemToEvent(props.item.id, eventId)
+    await api.addItemToEvent(
+      props.item.id,
+      candidate.event_id === null ? { item_id: candidate.item_id! } : { event_id: candidate.event_id },
+    )
     emit('eventsChanged')
   }
   catch (error) {
@@ -412,18 +416,20 @@ const attachmentSummary = computed(() => {
         <div class="card__folder-menu card__event-menu">
           <p v-if="candidatesLoading" class="event-post__note">Loading…</p>
           <p v-else-if="candidates && !candidates.length" class="event-post__note">
-            No events within three days of this post.
+            No events or posts of other channels within three days of this post.
           </p>
           <button
             v-for="candidate in candidates ?? []"
-            :key="candidate.id"
+            :key="candidate.event_id === null ? `post-${candidate.item_id}` : `event-${candidate.event_id}`"
             class="nav-row"
             type="button"
             :title="candidate.source_titles.join(', ')"
-            @click="addToEvent(candidate.id)"
+            @click="addToEvent(candidate)"
           >
-            <span class="nav-row__title">{{ candidate.title }}</span>
-            <span class="nav-row__count">{{ candidate.item_count }} · {{ Math.round(candidate.similarity * 100) }}%</span>
+            <span class="nav-row__title">
+              {{ candidate.title }}<template v-if="candidate.event_id === null"> · {{ candidate.source_titles[0] }}</template>
+            </span>
+            <span class="nav-row__count">{{ candidate.event_id === null ? 'post' : candidate.item_count }} · {{ Math.round(candidate.similarity * 100) }}%</span>
           </button>
         </div>
       </details>

@@ -49,6 +49,8 @@ from alpheus.events.grouping import (
     events_of_items,
     events_off_source_ids,
     link_item_to_event,
+    link_item_to_post,
+    post_candidates,
     set_item_excluded,
     set_source_events,
 )
@@ -407,41 +409,69 @@ def update_event_exclusion(
 def list_event_candidates(
     item_id: int, request: Request, session: SessionDep
 ) -> list[EventCandidateOut]:
-    """Return the events a post could be added to, the most similar first.
+    """Return the events a post could be added to and the posts in no event it could start
+    one with, the most similar first.
 
     :param item_id: Id of the post.
     :param request: Current request; the vector key is stored in the application state.
     :param session: Database session of the request.
-    :return: The events with the post's similarity to each.
+    :return: The events and posts with the post's similarity to each.
     :raises HTTPException: 404 if the post does not exist, 409 if it cannot join events.
     """
+    key = request.app.state.events_key
     try:
-        candidates = event_candidates(session, item_id, request.app.state.events_key)
+        events = event_candidates(session, item_id, key)
+        posts = post_candidates(session, item_id, key)
     except LookupError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(err)) from err
     except NotGroupableError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=str(err)) from err
-    return [
-        EventCandidateOut(**_to_event_info(summary).model_dump(), similarity=round(similarity, 3))
-        for summary, similarity in candidates
+    candidates = [
+        EventCandidateOut(
+            event_id=summary.event.id,
+            item_id=None,
+            title=summary.event.title,
+            item_count=summary.event.item_count,
+            source_titles=summary.source_titles,
+            similarity=round(similarity, 3),
+        )
+        for summary, similarity in events
+    ] + [
+        EventCandidateOut(
+            event_id=None,
+            item_id=post.item_id,
+            title=post.title,
+            item_count=1,
+            source_titles=[post.source_title],
+            similarity=round(similarity, 3),
+        )
+        for post, similarity in posts
     ]
+    candidates.sort(key=lambda candidate: candidate.similarity, reverse=True)
+    return candidates[: config.EVENTS_CANDIDATE_LIMIT]
 
 
 @router.put("/items/{item_id}/event", status_code=status.HTTP_204_NO_CONTENT)
 def add_item_to_event(
     item_id: int, payload: EventLinkIn, request: Request, session: SessionDep
 ) -> None:
-    """Add a post to an event; the choice outlives the hourly rebuilds.
+    """Add a post to an event, or start an event with a post in no event.
+
+    The choice outlives the hourly rebuilds.
 
     :param item_id: Id of the post.
-    :param payload: The event.
+    :param payload: The event or the other post.
     :param request: Current request; the vector key is stored in the application state.
     :param session: Database session of the request.
-    :raises HTTPException: 404 if the post or the event does not exist, 409 if the post
+    :raises HTTPException: 404 if a post or the event does not exist, 409 if a post
         cannot join events.
     """
+    key = request.app.state.events_key
     try:
-        link_item_to_event(session, item_id, payload.event_id, request.app.state.events_key)
+        if payload.event_id is not None:
+            link_item_to_event(session, item_id, payload.event_id, key)
+        else:
+            link_item_to_post(session, item_id, payload.item_id, key)
     except LookupError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(err)) from err
     except NotGroupableError as err:

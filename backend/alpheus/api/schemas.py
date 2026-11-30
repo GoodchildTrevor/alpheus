@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alpheus import config
 
@@ -175,9 +175,17 @@ class StatusOut(BaseModel):
     is_stale: bool
 
 
-class EventCandidateOut(EventInfo):
-    """An event a post could be added to, with the post's similarity to its centre."""
+class EventCandidateOut(BaseModel):
+    """An event a post could be added to, or a post in no event it could start one with."""
 
+    # Id of the event; ``None`` for a post in no event.
+    event_id: int | None
+    # Id of the post in no event; ``None`` for an event.
+    item_id: int | None
+    title: str
+    item_count: int
+    source_titles: list[str]
+    # Similarity of the post to the event's centre or to the other post.
     similarity: float
 
 
@@ -188,9 +196,21 @@ class EventExclusionIn(BaseModel):
 
 
 class EventLinkIn(BaseModel):
-    """The event a post is added to."""
+    """The event a post is added to, or the post in no event it starts an event with."""
 
-    event_id: int
+    event_id: int | None = None
+    item_id: int | None = None
+
+    @model_validator(mode="after")
+    def _one_target(self) -> EventLinkIn:
+        """Require exactly one of the two ids.
+
+        :return: The checked model.
+        :raises ValueError: If both ids or none are given.
+        """
+        if (self.event_id is None) == (self.item_id is None):
+            raise ValueError("Give either event_id or item_id")
+        return self
 
 
 class SourceEventsIn(BaseModel):

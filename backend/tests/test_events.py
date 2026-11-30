@@ -446,11 +446,12 @@ def test_adding_a_post_to_an_event(
 
     candidates = api_client.get(f"/api/items/{ids['lone']}/event-candidates").json()
     (candidate,) = candidates
-    assert candidate["item_ids"] == [ids["new"], ids["old"]]
+    assert candidate["item_id"] is None
+    assert candidate["source_titles"] == ["Second", "First"]
     assert candidate["similarity"] < 0.2
 
     response = api_client.put(
-        f"/api/items/{ids['lone']}/event", json={"event_id": candidate["id"]}
+        f"/api/items/{ids['lone']}/event", json={"event_id": candidate["event_id"]}
     )
 
     assert response.status_code == 204
@@ -467,6 +468,62 @@ def test_adding_a_post_to_an_event(
     assert api_client.get(f"/api/items/{short.id}/event-candidates").status_code == 409
     assert api_client.put(f"/api/items/{short.id}/event", json={"event_id": 1}).status_code == 409
     assert api_client.get("/api/items/999/event-candidates").status_code == 404
+
+
+def test_starting_an_event_with_a_lone_post(
+    api_client: TestClient, session_factory: sessionmaker[Session], frozen_now: None
+) -> None:
+    """Offer posts in no event of other channels; joining two posts starts an event for good.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    :param frozen_now: Fixture that fixes the current time.
+    """
+    ids = _two_source_event(session_factory)
+    with session_factory() as session:
+        soul = add_item(
+            session, session.get(Source, ids["second"]), "2", minutes_ago=15, text="Soul" + LONG
+        )
+        same = add_item(
+            session, session.get(Source, ids["first"]), "3", minutes_ago=5, text="Rain" + LONG
+        )
+        # Too far from the lone post to be grouped with it by the rebuild.
+        _embed(session, soul, 130)
+        _embed(session, same, 95)
+        rebuild_events(session, KEY, now=NOW)
+        session.commit()
+    url = f"/api/items/{ids['lone']}/event"
+
+    post, event = api_client.get(f"/api/items/{ids['lone']}/event-candidates").json()
+
+    # A post of the same channel is not offered; the most similar candidate comes first.
+    assert (post["event_id"], post["item_id"], post["item_count"]) == (None, soul.id, 1)
+    assert post["source_titles"] == ["Second"]
+    assert post["similarity"] == pytest.approx(math.cos(math.radians(40)), abs=0.001)
+    assert event["event_id"] is not None and event["item_id"] is None
+
+    assert api_client.put(url, json={"item_id": same.id}).status_code == 409
+    assert api_client.put(url, json={"item_id": 999}).status_code == 404
+    both = {"item_id": soul.id, "event_id": event["event_id"]}
+    assert api_client.put(url, json=both).status_code == 422
+    assert api_client.put(url, json={"item_id": soul.id}).status_code == 204
+
+    def joined() -> list[int]:
+        cards = _feed(api_client, group_events=True)["items"]
+        return next(card["event"]["item_ids"] for card in cards if card["id"] == soul.id)
+
+    assert joined() == [soul.id, ids["lone"]]
+    with session_factory() as session:
+        rebuild_events(session, KEY, now=NOW)
+        session.commit()
+    assert joined() == [soul.id, ids["lone"]]
+
+    # A post of a channel kept out of events is not offered and cannot be joined.
+    api_client.put(f"/api/sources/{ids['second']}/events", json={"enabled": False})
+    candidates = api_client.get(f"/api/items/{ids['lone']}/event-candidates").json()
+    assert soul.id not in [candidate["item_id"] for candidate in candidates]
+    assert api_client.put(url, json={"item_id": soul.id}).status_code == 409
+    assert api_client.get(f"/api/items/{soul.id}/event-candidates").status_code == 409
 
 
 def test_events_only_feed(api_client: TestClient, session_factory: sessionmaker[Session]) -> None:

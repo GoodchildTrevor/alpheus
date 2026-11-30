@@ -88,8 +88,12 @@ export function useApi() {
     return api<EventCandidate[]>(`/items/${itemId}/event-candidates`)
   }
 
-  async function addItemToEvent(itemId: number, eventId: number): Promise<void> {
-    await api(`/items/${itemId}/event`, { method: 'PUT', body: { event_id: eventId } })
+  // Adds a post to an event, or starts an event with a post in no event.
+  async function addItemToEvent(
+    itemId: number,
+    target: { event_id: number } | { item_id: number },
+  ): Promise<void> {
+    await api(`/items/${itemId}/event`, { method: 'PUT', body: target })
   }
 
   function fetchStatus(): Promise<CollectorStatus[]> {

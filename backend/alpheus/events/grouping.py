@@ -105,23 +105,26 @@ def embedding_text(text: str) -> str:
     return config.EVENTS_INSTRUCTION + " ".join(text.split())
 
 
-def _taking_part(statement: Select) -> Select:
+def _taking_part(statement: Select, *, with_excluded: bool = False) -> Select:
     """Keep only the posts that can be grouped (see the module description).
 
     :param statement: Statement that selects from :class:`FeedItem`.
+    :param with_excluded: ``True`` to keep also the posts the reader took out of events.
     :return: The statement with the joins and conditions added.
     """
-    return (
+    statement = (
         statement.join(Source, Source.id == FeedItem.source_id)
         .outerjoin(AdFlag, AdFlag.item_id == FeedItem.id)
         .where(
             Source.is_active.is_(True),
             Source.id.not_in(select(EventsOffSource.source_id)),
-            FeedItem.id.not_in(select(EventExcludedItem.item_id)),
             not_ad_condition(),
             func.length(func.trim(FeedItem.text)) >= config.EVENTS_MIN_TEXT_CHARS,
         )
     )
+    if with_excluded:
+        return statement
+    return statement.where(FeedItem.id.not_in(select(EventExcludedItem.item_id)))
 
 
 def _window_start(now: datetime) -> datetime:
@@ -549,6 +552,34 @@ class NotGroupableError(AlpheusError):
     """The post cannot take part in events: it is short, an ad, or has no vector yet."""
 
 
+@dataclass(frozen=True)
+class PostCandidate:
+    """A post in no event that another post could start a new event with."""
+
+    item_id: int
+    title: str
+    source_title: str
+
+
+def _check_taking_part(session: Session, item_id: int, *, moving: bool) -> None:
+    """Make sure a post can be grouped; a link of a post that cannot would do nothing.
+
+    :param session: Open database session.
+    :param item_id: Id of the post.
+    :param moving: ``True`` for the post the reader adds somewhere: a post taken out of
+        events may be added again, the link lets it back in.
+    :raises NotGroupableError: If the post is kept out of events.
+    """
+    post = select(FeedItem.id).where(FeedItem.id == item_id)
+    if session.scalar(_taking_part(post, with_excluded=moving)) is None:
+        raise NotGroupableError(
+            "This post cannot join events: its channel is kept out of events, or it is an ad"
+            " or too short"
+            if moving
+            else "The other post cannot join events any more"
+        )
+
+
 def _vector_of(session: Session, item_id: int, key: str) -> np.ndarray:
     """Return the stored vector of a post.
 
@@ -590,9 +621,10 @@ def event_candidates(
     :raises NotGroupableError: If the post has no vector.
     """
     vector = _vector_of(session, item_id, key)
+    _check_taking_part(session, item_id, moving=True)
     item = session.get(FeedItem, item_id)
     span = timedelta(days=config.EVENTS_CANDIDATE_DAYS)
-    current = session.scalar(select(EventItem.event_id).where(EventItem.item_id == item_id))
+    current =session.scalar(select(EventItem.event_id).where(EventItem.item_id == item_id))
     event_ids = [
         event_id
         for event_id in session.scalars(
@@ -628,6 +660,57 @@ def event_candidates(
         (summary, similarity.get(summary.event.id, 0.0))
         for summary in ranked[: config.EVENTS_CANDIDATE_LIMIT]
     ]
+
+
+def post_candidates(
+    session: Session, item_id: int, key: str, now: datetime | None = None
+) -> list[tuple[PostCandidate, float]]:
+    """Find the posts in no event that a post could start a new event with, the most similar first.
+
+    Only posts of other sources that can be grouped, that are still in the rebuilt period
+    and at most ``config.EVENTS_CANDIDATE_DAYS`` days away from the post are offered.
+
+    :param session: Open database session.
+    :param item_id: Id of the post.
+    :param key: Model key of the vectors (see :func:`model_key`).
+    :param now: Current time; ``None`` for the clock.
+    :return: Posts with their similarity to the post.
+    :raises LookupError: If the post does not exist.
+    :raises NotGroupableError: If the post has no vector or cannot be grouped.
+    """
+    vector = _vector_of(session, item_id, key)
+    _check_taking_part(session, item_id, moving=True)
+    item = session.get(FeedItem, item_id)
+    span = timedelta(days=config.EVENTS_CANDIDATE_DAYS)
+    rows = session.execute(
+        _taking_part(
+            select(FeedItem.id, FeedItem.text, Source.title, ItemEmbedding.vector)
+            .join(ItemEmbedding, ItemEmbedding.item_id == FeedItem.id)
+            .outerjoin(EventItem, EventItem.item_id == FeedItem.id)
+            .where(
+                ItemEmbedding.model_key == key,
+                EventItem.item_id.is_(None),
+                FeedItem.source_id != item.source_id,
+                FeedItem.published_at
+                >= max(item.published_at - span, _window_start(now or utc_now())),
+                FeedItem.published_at <= item.published_at + span,
+            )
+        )
+    ).all()
+    ranked = sorted(
+        (
+            (
+                PostCandidate(other_id, headline(text), source_title),
+                float(vector @ np.frombuffer(blob, dtype=np.float32)),
+            )
+            for other_id, text, source_title, blob in rows
+            # A vector of another size comes from another model (see _same_vector_size).
+            if len(blob) == vector.nbytes
+        ),
+        key=lambda pair: pair[1],
+        reverse=True,
+    )
+    return ranked[: config.EVENTS_CANDIDATE_LIMIT]
 
 
 def _detach(session: Session, item_id: int) -> None:
@@ -699,10 +782,37 @@ def link_item_to_event(session: Session, item_id: int, event_id: int, key: str) 
     members = [member for member in event_item_ids(session, event_id) if member != item_id]
     if not members:
         raise NotGroupableError("The event has no other post to join")
+    _check_taking_part(session, item_id, moving=True)
     excluded = session.get(EventExcludedItem, item_id)
     if excluded is not None:
         session.delete(excluded)
     # The newest post of the event stands for it; event ids change with every rebuild.
     session.merge(EventLink(item_id=item_id, anchor_item_id=members[0]))
+    session.flush()
+    rebuild_events(session, key)
+
+
+def link_item_to_post(session: Session, item_id: int, other_id: int, key: str) -> None:
+    """Join a post with a post of another source; the two start an event if neither is in one.
+
+    The link outlives rebuilds, like :func:`link_item_to_event`. Events are rebuilt at once.
+
+    :param session: Open database session.
+    :param item_id: Id of the post that moves.
+    :param other_id: Id of the post it joins.
+    :param key: Model key of the vectors (see :func:`model_key`).
+    :raises LookupError: If one of the posts does not exist.
+    :raises NotGroupableError: If one of them cannot be grouped, or both have one source.
+    """
+    _vector_of(session, item_id, key)
+    _vector_of(session, other_id, key)
+    if session.get(FeedItem, item_id).source_id == session.get(FeedItem, other_id).source_id:
+        raise NotGroupableError("Posts of one channel cannot make an event")
+    _check_taking_part(session, item_id, moving=True)
+    _check_taking_part(session, other_id, moving=False)
+    excluded = session.get(EventExcludedItem, item_id)
+    if excluded is not None:
+        session.delete(excluded)
+    session.merge(EventLink(item_id=item_id, anchor_item_id=other_id))
     session.flush()
     rebuild_events(session, key)
