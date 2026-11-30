@@ -226,6 +226,28 @@ def test_relative_links_and_images_are_resolved_against_the_feed() -> None:
     assert item.raw["image"] == "https://blog.example/feeds/img/1.jpg"
 
 
+def test_relative_links_follow_a_redirected_feed(session_factory: sessionmaker[Session]) -> None:
+    """Resolve a relative entry link against the feed's address after a redirect.
+
+    :param session_factory: Session factory of the test database.
+    """
+    source_id = _add_feed_source(session_factory)
+    feed = RSS.format(items="<item><title>Post</title><link>story/1</link><guid>s-1</guid></item>")
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "thequietus.com":
+            return httpx.Response(301, headers={"Location": "https://cdn.example/news/rss.xml"})
+        return httpx.Response(200, text=feed)
+
+    async def collect() -> int:
+        async with open_http(httpx.MockTransport(answer)) as client:
+            return await collector.collect_source(client, session_factory, source_id)
+
+    assert asyncio.run(collect()) == 1
+    with session_factory() as session:
+        assert session.scalar(select(FeedItem.url)) == "https://cdn.example/news/story/1"
+
+
 def test_malformed_entry_link_does_not_stop_the_feed() -> None:
     """A link that urljoin cannot read is kept as it is; the other entries still come."""
     entries = [

@@ -143,10 +143,11 @@ async def collect_source(
         start = datetime.fromisoformat(source.collect_cursor) if source.collect_cursor else None
         first_time = source.last_collected_at is None
 
-    body, _ = await download(client, feed_url)
+    # Relative links are resolved against the address the feed came from after redirects.
+    body, final_url = await download(client, feed_url)
     feed = parse_feed(body)
     now = datetime.now(UTC)
-    items = normalize_entries(feed.entries, site_url, now, base_url=feed_url)
+    items = normalize_entries(feed.entries, site_url, now, base_url=final_url)
     if first_time:
         items = sorted(items, key=lambda item: item.published_at, reverse=True)
         items = items[: backfill_limit or config.RSS_BACKFILL_LIMIT]
