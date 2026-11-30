@@ -568,15 +568,21 @@ def _check_taking_part(session: Session, item_id: int, *, moving: bool) -> None:
     :param item_id: Id of the post.
     :param moving: ``True`` for the post the reader adds somewhere: a post taken out of
         events may be added again, the link lets it back in.
-    :raises NotGroupableError: If the post is kept out of events.
+    :raises NotGroupableError: If the post is kept out of events or older than the period
+        the rebuild changes.
     """
-    post = select(FeedItem.id).where(FeedItem.id == item_id)
-    if session.scalar(_taking_part(post, with_excluded=moving)) is None:
+    post = select(FeedItem.published_at).where(FeedItem.id == item_id)
+    published_at = session.scalar(_taking_part(post, with_excluded=moving))
+    if published_at is None:
         raise NotGroupableError(
             "This post cannot join events: its channel is kept out of events, or it is an ad"
             " or too short"
             if moving
             else "The other post cannot join events any more"
+        )
+    if published_at < _window_start(utc_now()):
+        raise NotGroupableError(
+            f"Posts older than {config.EVENTS_WINDOW_DAYS} days cannot join events any more"
         )
 
 

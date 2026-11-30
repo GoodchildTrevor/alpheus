@@ -487,9 +487,17 @@ def test_starting_an_event_with_a_lone_post(
         same = add_item(
             session, session.get(Source, ids["first"]), "3", minutes_ago=5, text="Rain" + LONG
         )
+        old = add_item(
+            session,
+            session.get(Source, ids["second"]),
+            "3",
+            minutes_ago=(config.EVENTS_WINDOW_DAYS + 1) * 24 * 60,
+            text="Old" + LONG,
+        )
         # Too far from the lone post to be grouped with it by the rebuild.
         _embed(session, soul, 130)
         _embed(session, same, 95)
+        _embed(session, old, 90)
         rebuild_events(session, KEY, now=NOW)
         session.commit()
     url = f"/api/items/{ids['lone']}/event"
@@ -503,6 +511,9 @@ def test_starting_an_event_with_a_lone_post(
     assert event["event_id"] is not None and event["item_id"] is None
 
     assert api_client.put(url, json={"item_id": same.id}).status_code == 409
+    # A post older than the rebuilt period would not be grouped: refused, not linked.
+    assert api_client.put(url, json={"item_id": old.id}).status_code == 409
+    assert api_client.get(f"/api/items/{old.id}/event-candidates").status_code == 409
     assert api_client.put(url, json={"item_id": 999}).status_code == 404
     both = {"item_id": soul.id, "event_id": event["event_id"]}
     assert api_client.put(url, json=both).status_code == 422
