@@ -27,3 +27,6 @@ data/
 
 # Private plans: a separate repository (alpheus-notes on Forgejo), cloned into docs/
 docs/
+
+# Crash dumps of Git Bash tools
+*.stackdump
