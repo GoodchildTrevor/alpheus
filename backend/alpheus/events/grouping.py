@@ -651,19 +651,23 @@ def event_candidates(
         .where(EventItem.event_id.in_(event_ids), ItemEmbedding.model_key == key)
     )
     for event_id, blob in session.execute(member_vectors):
+        # A vector of another size comes from another model (see _same_vector_size).
+        if len(blob) != vector.nbytes:
+            continue
         member = np.frombuffer(blob, dtype=np.float32).astype(np.float64)
         sums[event_id] = sums[event_id] + member if event_id in sums else member
     similarity = {
         event_id: float(vector @ (total / np.linalg.norm(total)))
         for event_id, total in sums.items()
     }
+    # Events without a comparable vector are left out: their similarity is unknown.
     ranked = sorted(
-        _summaries(session, event_ids).values(),
-        key=lambda summary: similarity.get(summary.event.id, -1.0),
+        _summaries(session, list(similarity)).values(),
+        key=lambda summary: similarity[summary.event.id],
         reverse=True,
     )
     return [
-        (summary, similarity.get(summary.event.id, 0.0))
+        (summary, similarity[summary.event.id])
         for summary in ranked[: config.EVENTS_CANDIDATE_LIMIT]
     ]
 

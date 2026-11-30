@@ -470,6 +470,30 @@ def test_adding_a_post_to_an_event(
     assert api_client.get("/api/items/999/event-candidates").status_code == 404
 
 
+def test_candidates_skip_vectors_of_another_size(
+    api_client: TestClient, session_factory: sessionmaker[Session], frozen_now: None
+) -> None:
+    """Leave out an event whose vectors came from another model, without an error.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    :param frozen_now: Fixture that fixes the current time.
+    """
+    ids = _two_source_event(session_factory)
+    with session_factory() as session:
+        session.execute(
+            update(ItemEmbedding)
+            .where(ItemEmbedding.item_id.in_([ids["old"], ids["new"]]))
+            .values(vector=np.ones(3, dtype=np.float32).tobytes())
+        )
+        session.commit()
+
+    response = api_client.get(f"/api/items/{ids['lone']}/event-candidates")
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
 def test_starting_an_event_with_a_lone_post(
     api_client: TestClient, session_factory: sessionmaker[Session], frozen_now: None
 ) -> None:
