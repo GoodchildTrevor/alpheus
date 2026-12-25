@@ -12,7 +12,7 @@ other news into it.
 A post takes part when its source is switched on and not kept out of events, it is not an
 ad, and its text has at least ``config.EVENTS_MIN_TEXT_CHARS`` characters.
 
-Database calls are synchronous; for a week of posts they take milliseconds.
+Database calls and the grouping are synchronous; the collector runs a rebuild in a thread.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 
 import httpx
 import numpy as np
-from sqlalchemy import Select, delete, func, or_, select
+from sqlalchemy import Select, delete, false, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
@@ -326,6 +326,98 @@ def _same_vector_size(posts: list[EventPost]) -> list[EventPost]:
     return same
 
 
+@dataclass(frozen=True)
+class _RebuildScope:
+    """What a rebuild groups. Equal scopes give equal events."""
+
+    # Start of the period whose posts are read.
+    start: datetime
+    item_ids: frozenset[int]
+    # Map from a linked post id to its anchor post id.
+    links: dict[int, int]
+
+
+def _with_vectors(statement: Select, key: str, start: datetime) -> Select:
+    """Keep only the posts of a period that can be grouped and have a vector.
+
+    :param statement: Statement that selects from :class:`FeedItem`.
+    :param key: Model key of the vectors.
+    :param start: Start of the period.
+    :return: The statement with the joins and conditions added.
+    """
+    return _taking_part(
+        statement.join(ItemEmbedding, ItemEmbedding.item_id == FeedItem.id).where(
+            ItemEmbedding.model_key == key, FeedItem.published_at >= start
+        )
+    )
+
+
+def _rebuild_scope(session: Session, key: str, window_start: datetime) -> _RebuildScope:
+    """Find the posts and links a rebuild has to group; no texts or vectors are read.
+
+    :param session: Open database session.
+    :param key: Model key of the vectors.
+    :param window_start: Start of the period whose events are built again.
+    :return: The posts and links.
+    """
+    reopened = select(Event.id).where(Event.last_published_at >= window_start)
+    earliest = session.scalar(
+        select(func.min(Event.first_published_at)).where(Event.last_published_at >= window_start)
+    )
+    start = min(earliest, window_start) if earliest else window_start
+    # Posts of the events that stay (ended before the window) are not grouped again.
+    kept = set(
+        session.scalars(select(EventItem.item_id).where(EventItem.event_id.not_in(reopened)))
+    )
+    item_ids = frozenset(session.scalars(_with_vectors(select(FeedItem.id), key, start)))
+    links = dict(session.execute(select(EventLink.item_id, EventLink.anchor_item_id)).all())
+    return _RebuildScope(start, item_ids - kept, links)
+
+
+def _plan_events(
+    session: Session, key: str, scope: _RebuildScope
+) -> list[tuple[Event, list[int]]]:
+    """Group the posts of a rebuild and prepare the events; nothing is stored.
+
+    :param session: Open database session.
+    :param key: Model key of the vectors.
+    :param scope: Posts and links to group.
+    :return: New events, not yet in the session, with the ids of their posts.
+    """
+    rows = session.execute(
+        _with_vectors(
+            select(
+                FeedItem.id,
+                FeedItem.source_id,
+                FeedItem.published_at,
+                FeedItem.text,
+                ItemEmbedding.vector,
+            ),
+            key,
+            scope.start,
+        )
+    ).all()
+    posts = [
+        EventPost(item_id, source_id, published_at, text, np.frombuffer(vector, dtype=np.float32))
+        for item_id, source_id, published_at, text, vector in rows
+        if item_id in scope.item_ids
+    ]
+    planned = []
+    for group in apply_links(group_posts(_same_vector_size(posts)), scope.links):
+        sources = {post.source_id for post in group}
+        if len(sources) < config.EVENTS_MIN_SOURCES:
+            continue
+        event = Event(
+            title=event_title(group),
+            first_published_at=group[0].published_at,
+            last_published_at=max(post.published_at for post in group),
+            item_count=len(group),
+            source_count=len(sources),
+        )
+        planned.append((event, [post.item_id for post in group]))
+    return planned
+
+
 def rebuild_events(session: Session, key: str, now: datetime | None = None) -> tuple[int, int]:
     """Build the events of the recent posts again from their stored vectors.
 
@@ -333,7 +425,8 @@ def rebuild_events(session: Session, key: str, now: datetime | None = None) -> t
     window is built again from its first post. The caller commits the session.
 
     Everything is read and grouped before the first change, so the write lock of SQLite is
-    held only for the short deletes and inserts at the end.
+    held only for the short deletes and inserts at the end. This needs a session without
+    uncommitted changes: a caller that changed something commits it first.
 
     :param session: Open database session.
     :param key: Model key of the vectors to use (see :func:`model_key`).
@@ -346,58 +439,42 @@ def rebuild_events(session: Session, key: str, now: datetime | None = None) -> t
         logger.warning("No stored vectors have the key %s; the events stay as they are", key)
         return 0, 0
     window_start = _window_start(now or utc_now())
+    scope = _rebuild_scope(session, key, window_start)
+    planned = _plan_events(session, key, scope)
+
+    # An UPDATE of no rows takes the write lock of SQLite: from here on nobody else writes.
+    session.execute(update(Event).where(false()).values(title=Event.title))
+    # Another process or request may have changed something during the grouping, for example
+    # the reader took a post out of an event. Storing the old plan would undo that.
+    current_scope = _rebuild_scope(session, key, window_start)
+    if current_scope != scope:
+        planned = _plan_events(session, key, current_scope)
+
     reopened = select(Event.id).where(Event.last_published_at >= window_start)
-    earliest = session.scalar(
-        select(func.min(Event.first_published_at)).where(Event.last_published_at >= window_start)
-    )
-    start = min(earliest, window_start) if earliest else window_start
-
-    # Posts of the events that stay (ended before the window) are not grouped again.
-    kept = set(session.scalars(select(EventItem.item_id).where(EventItem.event_id.not_in(reopened))))
-    rows = session.execute(
-        _taking_part(
-            select(
-                FeedItem.id,
-                FeedItem.source_id,
-                FeedItem.published_at,
-                FeedItem.text,
-                ItemEmbedding.vector,
-            )
-            .join(ItemEmbedding, ItemEmbedding.item_id == FeedItem.id)
-            .where(ItemEmbedding.model_key == key, FeedItem.published_at >= start)
-        )
-    ).all()
-    posts = [
-        EventPost(item_id, source_id, published_at, text, np.frombuffer(vector, dtype=np.float32))
-        for item_id, source_id, published_at, text, vector in rows
-        if item_id not in kept
-    ]
-    posts = _same_vector_size(posts)
-
-    links = dict(session.execute(select(EventLink.item_id, EventLink.anchor_item_id)).all())
-    groups = apply_links(group_posts(posts), links)
-
     session.execute(delete(EventItem).where(EventItem.event_id.in_(reopened)))
     session.execute(delete(Event).where(Event.last_published_at >= window_start))
-    events = grouped = 0
-    for group in groups:
-        sources = {post.source_id for post in group}
-        if len(sources) < config.EVENTS_MIN_SOURCES:
-            continue
-        event = Event(
-            title=event_title(group),
-            first_published_at=group[0].published_at,
-            last_published_at=max(post.published_at for post in group),
-            item_count=len(group),
-            source_count=len(sources),
-        )
-        session.add(event)
-        session.flush()
-        session.add_all(EventItem(item_id=post.item_id, event_id=event.id) for post in group)
-        events += 1
-        grouped += len(group)
+    session.add_all(event for event, _ in planned)
     session.flush()
-    return events, grouped
+    session.add_all(
+        EventItem(item_id=item_id, event_id=event.id)
+        for event, item_ids in planned
+        for item_id in item_ids
+    )
+    session.flush()
+    return len(planned), sum(len(item_ids) for _, item_ids in planned)
+
+
+def _rebuild_and_commit(session_factory: sessionmaker[Session], key: str) -> tuple[int, int]:
+    """Build the recent events again in a session of its own.
+
+    :param session_factory: Factory of database sessions.
+    :param key: Model key of the vectors to use (see :func:`model_key`).
+    :return: Number of events and number of posts in them.
+    """
+    with session_factory() as session:
+        counts = rebuild_events(session, key)
+        session.commit()
+    return counts
 
 
 async def update_events(
@@ -415,9 +492,10 @@ async def update_events(
     :raises EmbeddingsError: If the API cannot be reached or its answer is unusable.
     """
     embedded = await embed_missing(settings, session_factory, transport)
-    with session_factory() as session:
-        events, grouped = rebuild_events(session, model_key(settings.embeddings_model))
-        session.commit()
+    # In a thread: the collectors share this event loop and must not wait for the grouping.
+    events, grouped = await asyncio.to_thread(
+        _rebuild_and_commit, session_factory, model_key(settings.embeddings_model)
+    )
     return EventsUpdate(embedded, events, grouped)
 
 
@@ -545,7 +623,8 @@ def events_off_source_ids(session: Session) -> set[int]:
 def set_source_events(session: Session, source_id: int, enabled: bool, key: str) -> None:
     """Let a source take part in events or keep it out, and build the events again.
 
-    The rebuild uses the stored vectors only, so it needs no network. The caller commits.
+    The rebuild uses the stored vectors only, so it needs no network. The switch is committed
+    here, the rebuilt events by the caller.
 
     :param session: Open database session.
     :param source_id: Id of the source.
@@ -560,7 +639,8 @@ def set_source_events(session: Session, source_id: int, enabled: bool, key: str)
         session.delete(excluded)
     elif not enabled and excluded is None:
         session.add(EventsOffSource(source_id=source_id))
-    session.flush()
+    # Committed before the rebuild, so the grouping does not hold the write lock.
+    session.commit()
     rebuild_events(session, key)
 
 
@@ -786,6 +866,8 @@ def settle_event(session: Session, event_id: int) -> None:
 def set_item_excluded(session: Session, item_id: int, excluded: bool, key: str) -> None:
     """Take a post out of events for good, or let it be grouped again; events are rebuilt.
 
+    The choice is committed here, the rebuilt events by the caller.
+
     :param session: Open database session.
     :param item_id: Id of the post.
     :param excluded: ``True`` to keep the post out of events.
@@ -805,12 +887,15 @@ def set_item_excluded(session: Session, item_id: int, excluded: bool, key: str) 
         _detach(session, item_id)
     elif row is not None:
         session.delete(row)
-        session.flush()
+    # Committed before the rebuild, so the grouping does not hold the write lock.
+    session.commit()
     rebuild_events(session, key)
 
 
 def link_item_to_event(session: Session, item_id: int, event_id: int, key: str) -> None:
     """Add a post to an event; the link outlives rebuilds. Events are rebuilt at once.
+
+    The link is committed here, the rebuilt events by the caller.
 
     :param session: Open database session.
     :param item_id: Id of the post.
@@ -829,7 +914,8 @@ def link_item_to_event(session: Session, item_id: int, event_id: int, key: str) 
         session.delete(excluded)
     # The newest post of the event stands for it; event ids change with every rebuild.
     session.merge(EventLink(item_id=item_id, anchor_item_id=members[0]))
-    session.flush()
+    # Committed before the rebuild, so the grouping does not hold the write lock.
+    session.commit()
     rebuild_events(session, key)
 
 
@@ -855,5 +941,6 @@ def link_item_to_post(session: Session, item_id: int, other_id: int, key: str) -
     if excluded is not None:
         session.delete(excluded)
     session.merge(EventLink(item_id=item_id, anchor_item_id=other_id))
-    session.flush()
+    # Committed before the rebuild, so the grouping does not hold the write lock.
+    session.commit()
     rebuild_events(session, key)

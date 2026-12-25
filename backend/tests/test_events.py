@@ -5,18 +5,31 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import threading
+from collections.abc import Iterator
 from datetime import timedelta
+from pathlib import Path
 
 import httpx
 import numpy as np
 import pytest
 from factories import BASE_TIME, add_item, add_source
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from alpheus import config
-from alpheus.db.models import AdFlag, Event, EventItem, FeedItem, ItemEmbedding, Source
+from alpheus.api.app import create_app
+from alpheus.db.engine import create_db_engine, create_session_factory, init_db
+from alpheus.db.models import (
+    AdFlag,
+    Event,
+    EventExcludedItem,
+    EventItem,
+    FeedItem,
+    ItemEmbedding,
+    Source,
+)
 from alpheus.events import grouping as events
 from alpheus.events.grouping import (
     EventPost,
@@ -628,3 +641,119 @@ def test_events_only_feed(api_client: TestClient, session_factory: sessionmaker[
     api_client.put(f"/api/items/{ids['new']}/state", json={"is_read": True})
     unread = _feed(api_client, events_only=True, view="unread")
     assert [item["id"] for item in unread["items"]] == [ids["old"]]
+
+
+@pytest.fixture()
+def file_session_factory(tmp_path: Path) -> Iterator[sessionmaker[Session]]:
+    """Provide a session factory of a database file, where every session has its own connection.
+
+    The in-memory database has one connection, so it cannot show who waits for whom.
+
+    :param tmp_path: Folder of the test.
+    :return: Iterator that yields the session factory.
+    """
+    engine = create_db_engine(f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
+    init_db(engine)
+    yield create_session_factory(engine)
+    engine.dispose()
+
+
+@pytest.mark.parametrize("change", ["source", "exclusion", "event", "post"])
+def test_others_can_write_while_a_change_groups_the_posts(
+    file_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    frozen_now: None,
+    change: str,
+) -> None:
+    """Keep the database free for the collector while an API change builds the events again.
+
+    :param file_session_factory: Session factory of a database file.
+    :param monkeypatch: Pytest helper that restores the grouping afterwards.
+    :param frozen_now: Fixture that fixes the current time.
+    :param change: The change the reader makes.
+    """
+    ids = _two_source_event(file_session_factory)
+    with file_session_factory() as session:
+        event_id = session.scalar(select(Event.id))
+        soul = add_item(
+            session, session.get(Source, ids["second"]), "2", minutes_ago=15, text="Soul" + LONG
+        )
+        _embed(session, soul, 130)
+    url, body = {
+        "source": (f"/api/sources/{ids['second']}/events", {"enabled": False}),
+        "exclusion": (f"/api/items/{ids['new']}/event-exclusion", {"excluded": True}),
+        "event": (f"/api/items/{ids['lone']}/event", {"event_id": event_id}),
+        "post": (f"/api/items/{ids['lone']}/event", {"item_id": soul.id}),
+    }[change]
+    written = []
+
+    def group_while_others_write(posts: list[EventPost]) -> list[list[EventPost]]:
+        # A held write lock makes this commit fail with "database is locked".
+        with file_session_factory() as other:
+            other.execute(text("PRAGMA busy_timeout = 100"))
+            other.execute(update(Source).values(title=Source.title + "!"))
+            other.commit()
+        written.append(True)
+        return group_posts(posts)
+
+    monkeypatch.setattr(events, "group_posts", group_while_others_write)
+    with TestClient(create_app(file_session_factory)) as client:
+        assert client.put(url, json=body).is_success
+
+    assert written == [True]
+
+
+def test_a_change_during_the_grouping_is_not_undone(
+    file_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Group again when the reader takes a post out while the events are being built.
+
+    :param file_session_factory: Session factory of a database file.
+    :param monkeypatch: Pytest helper that restores the grouping afterwards.
+    """
+    ids = _two_source_event(file_session_factory)
+    grouped = []
+
+    def group_while_the_reader_changes(posts: list[EventPost]) -> list[list[EventPost]]:
+        grouped.append({post.item_id for post in posts})
+        if len(grouped) == 1:
+            with file_session_factory() as other:
+                other.add(EventExcludedItem(item_id=ids["new"]))
+                other.commit()
+        return group_posts(posts)
+
+    monkeypatch.setattr(events, "group_posts", group_while_the_reader_changes)
+    with file_session_factory() as session:
+        assert rebuild_events(session, KEY, now=NOW) == (0, 0)
+        session.commit()
+
+        assert session.scalars(select(EventItem)).all() == []
+    assert grouped == [{ids["old"], ids["lone"], ids["new"]}, {ids["old"], ids["lone"]}]
+
+
+def test_the_collector_loop_does_not_wait_for_the_grouping(
+    session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, frozen_now: None
+) -> None:
+    """Group the posts outside the thread of the event loop, which the collectors share.
+
+    :param session_factory: Session factory of the test database.
+    :param monkeypatch: Pytest helper that restores the grouping afterwards.
+    :param frozen_now: Fixture that fixes the current time.
+    """
+    _two_source_event(session_factory)
+    threads = []
+
+    def remember_thread(posts: list[EventPost]) -> list[list[EventPost]]:
+        threads.append(threading.current_thread())
+        return group_posts(posts)
+
+    monkeypatch.setattr(events, "group_posts", remember_thread)
+    settings = load_settings(
+        {config.ENV_DATABASE_URL: "sqlite://", config.ENV_EMBEDDINGS_URL: "http://api.test/v1"}
+    )
+
+    result = asyncio.run(events.update_events(settings, session_factory))
+
+    assert (result.embedded, result.events, result.grouped_items) == (0, 1, 2)
+    assert len(threads) == 1
+    assert threads[0] is not threading.current_thread()
