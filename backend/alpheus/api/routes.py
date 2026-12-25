@@ -503,8 +503,8 @@ def list_event_items(event_id: int, session: SessionDep) -> list[FeedItemOut]:
 def list_item_event_posts(item_id: int, session: SessionDep) -> list[FeedItemOut]:
     """Return all posts of the event a post belongs to now, newest first.
 
-    Events get new ids at every rebuild (each hour and after each manual change), so a
-    page that stays open asks by the post instead of by the event id it loaded.
+    An event gets a new id when a rebuild changes its posts (each hour and after each manual
+    change), so a page that stays open asks by the post instead of by the event id it loaded.
 
     :param item_id: Id of the post.
     :param session: Database session of the request.

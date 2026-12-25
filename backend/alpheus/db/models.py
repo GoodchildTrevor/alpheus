@@ -179,8 +179,8 @@ class Event(Base):
     """Posts of several sources about one event, shown as one card when the reader asks."""
 
     __tablename__ = "events"
-    # Each rebuild deletes the recent events; without AUTOINCREMENT SQLite would give their
-    # ids to the new events, and a page holding an old id would reach a different event.
+    # A rebuild deletes the events whose posts changed; without AUTOINCREMENT SQLite would
+    # give their ids to new events, and a page holding an old id would reach a different event.
     __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -246,8 +246,8 @@ class EventExcludedItem(Base):
 class EventLink(Base):
     """A post the reader added to an event: it joins the event of the anchor post.
 
-    The anchor is a post of the chosen event, because event ids change when the events
-    are built again.
+    The anchor is a post of the chosen event, because an event gets a new id when a
+    rebuild changes its posts.
     """
 
     __tablename__ = "event_links"

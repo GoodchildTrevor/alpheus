@@ -757,3 +757,62 @@ def test_the_collector_loop_does_not_wait_for_the_grouping(
     assert (result.embedded, result.events, result.grouped_items) == (0, 1, 2)
     assert len(threads) == 1
     assert threads[0] is not threading.current_thread()
+
+
+def test_an_event_keeps_its_id_while_its_posts_stay(
+    api_client: TestClient, session_factory: sessionmaker[Session], frozen_now: None
+) -> None:
+    """Keep the id across rebuilds that do not change the event's posts; a new post changes it.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    :param frozen_now: Fixture that fixes the current time.
+    """
+    ids = _two_source_event(session_factory)
+    with session_factory() as session:
+        event_id = session.scalar(select(Event.id))
+        rain = add_item(
+            session, session.get(Source, ids["second"]), "2", minutes_ago=15, text="Rain" + LONG
+        )
+        _embed(session, rain, 95)
+
+        # Another event appears: the weather post and the rain post.
+        assert rebuild_events(session, KEY, now=NOW) == (2, 4)
+        session.commit()
+
+    # An id a page got before the rebuild still works, also to add a post to the event.
+    response = api_client.get(f"/api/events/{event_id}")
+    assert [item["id"] for item in response.json()] == [ids["new"], ids["old"]]
+    url = f"/api/items/{ids['lone']}/event"
+    assert api_client.put(url, json={"event_id": event_id}).status_code == 204
+    # The event has a third post now, so it is a new event.
+    assert api_client.get(f"/api/events/{event_id}").status_code == 404
+
+
+def test_an_event_that_lost_a_post_gets_its_dates_again(
+    api_client: TestClient, session_factory: sessionmaker[Session], frozen_now: None
+) -> None:
+    """Correct the dates and the title of an event that keeps its id after it lost a post.
+
+    :param api_client: API test client.
+    :param session_factory: Session factory of the test database.
+    :param frozen_now: Fixture that fixes the current time.
+    """
+    ids = _two_source_event(session_factory)
+    with session_factory() as session:
+        newest = add_item(
+            session, session.get(Source, ids["first"]), "3", minutes_ago=1, text="Results" + LONG
+        )
+        _embed(session, newest, 2)
+        assert rebuild_events(session, KEY, now=NOW) == (1, 3)
+        session.commit()
+
+    url = f"/api/items/{newest.id}/event-exclusion"
+    assert api_client.put(url, json={"excluded": True}).status_code == 204
+
+    with session_factory() as session:
+        (event,) = session.scalars(select(Event))
+        assert (event.item_count, event.source_count) == (2, 2)
+        assert event.first_published_at == session.get(FeedItem, ids["old"]).published_at
+        assert event.last_published_at == session.get(FeedItem, ids["new"]).published_at
+        assert event.title.startswith("Election results")

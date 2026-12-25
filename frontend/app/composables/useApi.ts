@@ -75,7 +75,7 @@ export function useApi() {
     return api<Source>(`/sources/${sourceId}/events`, { method: 'PUT', body: { enabled } })
   }
 
-  // Asked by a post of the event: event ids change at every rebuild (each hour), post ids stay.
+  // Asked by a post of the event: an event gets a new id when its posts change, post ids stay.
   function fetchEventItems(itemId: number): Promise<FeedItem[]> {
     return api<FeedItem[]>(`/items/${itemId}/event-posts`)
   }

@@ -418,6 +418,60 @@ def _plan_events(
     return planned
 
 
+def _store_events(
+    session: Session, planned: list[tuple[Event, list[int]]], window_start: datetime
+) -> None:
+    """Replace the events of the rebuilt period with the planned ones.
+
+    An event whose posts are the same keeps its id, so an open page can still use it.
+
+    :param session: Open database session that holds the write lock.
+    :param planned: New events with the ids of their posts (see :func:`_plan_events`).
+    :param window_start: Start of the period whose events are built again.
+    """
+    in_window = Event.last_published_at >= window_start
+    # populate_existing: the session may hold an event as it was before another rebuild.
+    stored = {
+        event.id: event
+        for event in session.scalars(
+            select(Event).where(in_window).execution_options(populate_existing=True)
+        )
+    }
+    members: dict[int, set[int]] = {}
+    links = select(EventItem.event_id, EventItem.item_id).join(
+        Event, Event.id == EventItem.event_id
+    )
+    for event_id, item_id in session.execute(links.where(in_window)):
+        members.setdefault(event_id, set()).add(item_id)
+    event_of = {frozenset(item_ids): event_id for event_id, item_ids in members.items()}
+
+    new = []
+    for event, item_ids in planned:
+        same = stored.pop(event_of.get(frozenset(item_ids)), None)
+        if same is None:
+            new.append((event, item_ids))
+            continue
+        # The posts are the same, but the dates are old after a post was taken out, and a
+        # new embeddings model can choose another title.
+        same.title = event.title
+        same.first_published_at = event.first_published_at
+        same.last_published_at = event.last_published_at
+        same.item_count = event.item_count
+        same.source_count = event.source_count
+
+    gone = list(stored)
+    session.execute(delete(EventItem).where(EventItem.event_id.in_(gone)))
+    session.execute(delete(Event).where(Event.id.in_(gone)))
+    session.add_all(event for event, _ in new)
+    session.flush()
+    session.add_all(
+        EventItem(item_id=item_id, event_id=event.id)
+        for event, item_ids in new
+        for item_id in item_ids
+    )
+    session.flush()
+
+
 def rebuild_events(session: Session, key: str, now: datetime | None = None) -> tuple[int, int]:
     """Build the events of the recent posts again from their stored vectors.
 
@@ -450,17 +504,7 @@ def rebuild_events(session: Session, key: str, now: datetime | None = None) -> t
     if current_scope != scope:
         planned = _plan_events(session, key, current_scope)
 
-    reopened = select(Event.id).where(Event.last_published_at >= window_start)
-    session.execute(delete(EventItem).where(EventItem.event_id.in_(reopened)))
-    session.execute(delete(Event).where(Event.last_published_at >= window_start))
-    session.add_all(event for event, _ in planned)
-    session.flush()
-    session.add_all(
-        EventItem(item_id=item_id, event_id=event.id)
-        for event, item_ids in planned
-        for item_id in item_ids
-    )
-    session.flush()
+    _store_events(session, planned, window_start)
     return len(planned), sum(len(item_ids) for _, item_ids in planned)
 
 
@@ -600,8 +644,8 @@ def event_item_ids(session: Session, event_id: int) -> list[int]:
 def event_item_ids_of_item(session: Session, item_id: int) -> list[int]:
     """Return the posts of the event a post belongs to now, newest first.
 
-    Event ids change with every rebuild, but post ids stay, so a page that stays open
-    across a rebuild asks by the post.
+    An event gets a new id when a rebuild changes its posts, but post ids stay, so a page
+    that stays open across a rebuild asks by the post.
 
     :param session: Open database session.
     :param item_id: Id of the post.
@@ -912,7 +956,7 @@ def link_item_to_event(session: Session, item_id: int, event_id: int, key: str) 
     excluded = session.get(EventExcludedItem, item_id)
     if excluded is not None:
         session.delete(excluded)
-    # The newest post of the event stands for it; event ids change with every rebuild.
+    # The newest post of the event stands for it: this link gives the event a new id.
     session.merge(EventLink(item_id=item_id, anchor_item_id=members[0]))
     # Committed before the rebuild, so the grouping does not hold the write lock.
     session.commit()
