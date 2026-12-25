@@ -115,6 +115,58 @@ def test_joining_by_the_centre_stops_chains() -> None:
     assert _ids(groups) == [[1, 2], [3]]
 
 
+def _group_with_loops(posts: list[EventPost], threshold: float) -> list[list[EventPost]]:
+    """Group posts like :func:`group_posts`, but compare them with one group at a time.
+
+    :param posts: Posts with unit-length vectors.
+    :param threshold: Least similarity to a group's centre for a post to join it.
+    :return: The groups.
+    """
+    groups: list[list[EventPost]] = []
+    for post in sorted(posts, key=lambda item: (item.published_at, item.item_id)):
+        best, best_similarity = None, threshold
+        for group in groups:
+            if post.published_at - group[0].published_at > timedelta(
+                hours=config.EVENTS_MAX_SPAN_HOURS
+            ):
+                continue
+            total = np.sum([member.vector.astype(np.float64) for member in group], axis=0)
+            similarity = float(post.vector @ (total / np.linalg.norm(total)))
+            if similarity >= best_similarity:
+                best, best_similarity = group, similarity
+        if best is None:
+            groups.append([post])
+        else:
+            best.append(post)
+    return groups
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_comparing_with_all_groups_at_once_changes_nothing(seed: int) -> None:
+    """Make the same groups as a plain loop, also when a similarity equals the threshold.
+
+    :param seed: Seed of the random posts.
+    """
+    random = np.random.default_rng(seed)
+    topics = random.standard_normal((20, 64))
+    vectors = topics[random.integers(20, size=150)] + 0.6 * random.standard_normal((150, 64))
+    vectors = (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).astype(np.float32)
+    posts = [
+        EventPost(number, 1, BASE_TIME + timedelta(hours=float(hours)), "", vector)
+        for number, (hours, vector) in enumerate(
+            zip(random.uniform(0, 168, size=150), vectors, strict=True)
+        )
+    ]
+    # The similarity of two real posts: float32 rounding alone could push it to either side.
+    pairs = np.sort(vectors.astype(np.float64) @ vectors.T.astype(np.float64), axis=None)
+    edge = float(pairs[np.searchsorted(pairs, 0.7)])
+
+    for threshold in (0.7, edge):
+        groups = _ids(group_posts(posts, threshold))
+        assert groups == _ids(_group_with_loops(posts, threshold))
+        assert any(len(group) > 1 for group in groups)
+
+
 def test_headline_takes_the_first_real_line() -> None:
     """Drop marks, links and VK mention markup from the title; cut long titles at a word."""
     text = "\n🔥 [club1|Яндекс] открыл https://ya.ru/news офис\nподробности"

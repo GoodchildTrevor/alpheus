@@ -297,6 +297,10 @@ EVENTS_MIN_TEXT_CHARS = 40
 # A post joins an event when its similarity to the event's centre is at least this.
 # At 0.82 the reader's marks gave 12 of 16 right joins and 1 wrong join of 25.
 EVENTS_JOIN_THRESHOLD = 0.82
+# The grouping first compares a post with all open groups at once in float32. Every group
+# that comes out above the threshold minus this margin is compared again in float64, so
+# float32 rounding (below 0.0001 for vectors of 1,024 numbers) never decides the result.
+EVENTS_SIMILARITY_MARGIN = 0.001
 # An event takes posts for at most this many hours after its first post, so a long story
 # does not grow without end.
 EVENTS_MAX_SPAN_HOURS = 72

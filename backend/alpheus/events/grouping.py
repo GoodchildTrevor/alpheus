@@ -185,6 +185,16 @@ async def embed_missing(
     return len(rows)
 
 
+def _centre(group: Sequence[EventPost]) -> np.ndarray:
+    """Return the centre of a group: the mean direction of its vectors.
+
+    :param group: Posts of the group.
+    :return: Unit-length float64 vector.
+    """
+    total = np.sum([post.vector for post in group], axis=0, dtype=np.float64)
+    return total / np.linalg.norm(total)
+
+
 def group_posts(
     posts: Iterable[EventPost],
     threshold: float = config.EVENTS_JOIN_THRESHOLD,
@@ -192,32 +202,38 @@ def group_posts(
 ) -> list[list[EventPost]]:
     """Group posts by similarity to the centre of each open group, oldest post first.
 
-    :param posts: Posts with unit-length vectors.
+    :param posts: Posts with unit-length vectors of one size.
     :param threshold: Least similarity to a group's centre for a post to join it.
     :param max_span: Longest time from a group's first post to a post that joins it.
     :return: Groups, each in publication order; a post that joined nothing is a group of one.
     """
+    ordered = sorted(posts, key=lambda item: (item.published_at, item.item_id))
+    if not ordered:
+        return []
     groups: list[list[EventPost]] = []
-    sums: list[np.ndarray] = []
+    # Row i is the centre of group i. One array lets a single matrix product compare a post
+    # with every open group; a Python loop over the groups took 20 s for 3,000 posts.
+    centres = np.empty((len(ordered), ordered[0].vector.size), dtype=np.float32)
     # Groups are created in time order, so the ones too old for a post form a prefix.
     first_open = 0
-    for post in sorted(posts, key=lambda item: (item.published_at, item.item_id)):
+    for post in ordered:
         while first_open < len(groups) and (
             post.published_at - groups[first_open][0].published_at > max_span
         ):
             first_open += 1
+        rough = centres[first_open : len(groups)] @ post.vector
+        near = np.flatnonzero(rough >= threshold - config.EVENTS_SIMILARITY_MARGIN)
         best, best_similarity = None, threshold
-        for index in range(first_open, len(groups)):
-            centre = sums[index] / np.linalg.norm(sums[index])
-            similarity = float(post.vector @ centre)
+        for index in (first_open + near).tolist():
+            similarity = float(post.vector @ _centre(groups[index]))
             if similarity >= best_similarity:
                 best, best_similarity = index, similarity
         if best is None:
+            best = len(groups)
             groups.append([post])
-            sums.append(post.vector.astype(np.float64))
         else:
             groups[best].append(post)
-            sums[best] = sums[best] + post.vector
+        centres[best] = _centre(groups[best])
     return groups
 
 
