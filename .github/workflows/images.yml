@@ -1,6 +1,7 @@
 # Tests the backend on Linux, then builds the two images and puts them into GHCR:
 #   ghcr.io/<owner>/alpheus-app:latest and :<commit>, ghcr.io/<owner>/alpheus-web:...
-# The server only pulls them (compose.yaml, ALPHEUS_IMAGE_PREFIX in .env).
+# The server only pulls them (compose.yaml, ALPHEUS_IMAGE_PREFIX in .env). The last job asks the
+# server over SSH to do that, when the repository variable DEPLOY_ENABLED is "true".
 name: images
 
 on:
@@ -23,6 +24,8 @@ jobs:
       - run: pip install -r backend/requirements.lock pytest==8.3.4
       - run: python -m pytest -q
         working-directory: backend
+      # The script that updates the server, with a fake docker.
+      - run: bash deploy/test_update.sh
 
   build:
     needs: test
@@ -54,3 +57,39 @@ jobs:
             ${{ steps.name.outputs.image }}:${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
+  # The job sends only the commit hash. The key can start one program on the server,
+  # deploy/update.sh, which updates to that commit, checks the site and goes back to the
+  # earlier version on a failure. The job is red when the new version does not run.
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions: {}
+    # One update at a time. A newer push waits: it must not stop a running update.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - name: Update the server
+        # All four are secrets, so the address of the server is hidden in the public log.
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          : "${DEPLOY_HOST:?the secret DEPLOY_HOST is not set}"
+          : "${DEPLOY_USER:?the secret DEPLOY_USER is not set}"
+          : "${DEPLOY_HOST_KEY:?the secret DEPLOY_HOST_KEY is not set}"
+          : "${DEPLOY_SSH_KEY:?the secret DEPLOY_SSH_KEY is not set}"
+          umask 077
+          mkdir -p ~/.ssh
+          # A key pasted in a browser on Windows can have CRLF line ends.
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          printf '%s %s\n' "$DEPLOY_HOST" "$DEPLOY_HOST_KEY" | tr -d '\r' > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -l "$DEPLOY_USER" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            "$DEPLOY_HOST" "$GITHUB_SHA"
