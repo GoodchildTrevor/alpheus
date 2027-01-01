@@ -164,21 +164,54 @@ const apiBase = useRuntimeConfig().public.apiBase as string
 // which differs from the page's address in development.
 // An address the browser cannot read (for example "http://[broken/1.jpg" from a feed) is
 // skipped: new URL() throws, and an error here would leave the whole card unrendered.
+function resolveUrl(url: string): string | null {
+  try {
+    return new URL(url, new URL(apiBase, window.location.href)).href
+  }
+  catch {
+    return null
+  }
+}
+
+// "large" is null when a click on the preview opens the original post.
 const previewUrls = computed(() =>
-  (props.item.previews ?? [])
-    .filter(url => !brokenPreviews.value.has(url))
-    .flatMap((url) => {
-      try {
-        return [{ key: url, src: new URL(url, new URL(apiBase, window.location.href)).href }]
-      }
-      catch {
-        return []
-      }
-    }),
+  (props.item.previews ?? []).flatMap((url, index) => {
+    if (brokenPreviews.value.has(url)) return []
+    const src = resolveUrl(url)
+    if (!src) return []
+    const large = props.item.large_previews?.[index]
+    return [{ key: url, src, large: large ? resolveUrl(large) : null }]
+  }),
 )
 
 function hidePreview(url: string) {
   brokenPreviews.value = new Set([...brokenPreviews.value, url])
+}
+
+// The pictures the viewer shows: the previews that have a large version.
+const viewerImages = computed(() =>
+  previewUrls.value.flatMap(({ key, src, large }) => (large ? [{ key, preview: src, large }] : [])),
+)
+
+function pictureNumber(key: string): number {
+  return viewerImages.value.findIndex(image => image.key === key) + 1
+}
+
+// The open viewer keeps the pictures it started with, so a feed reload does not move them.
+const viewer = ref<{ images: typeof viewerImages.value, start: number } | null>(null)
+// The clicked preview, which gets the focus back.
+let viewerOpener: HTMLElement | null = null
+
+function openViewer(key: string, event: Event) {
+  viewerOpener = event.currentTarget as HTMLElement
+  viewer.value = { images: viewerImages.value, start: pictureNumber(key) - 1 }
+  emit('opened', props.item)
+}
+
+async function closeViewer() {
+  viewer.value = null
+  await nextTick()
+  viewerOpener?.focus({ preventScroll: true })
 }
 
 const parts = computed(() => splitLinks(props.item.text))
@@ -290,25 +323,56 @@ const attachmentSummary = computed(() => {
       {{ expanded ? 'Show less' : 'Show more' }}
     </button>
 
-    <a
+    <div
       v-if="previewUrls.length"
       class="card__previews"
       :class="{ 'card__previews--single': previewUrls.length === 1 }"
-      :href="safeLink(item.url)"
-      target="_blank"
-      rel="noopener noreferrer"
-      @click="safeLink(item.url) && emit('opened', item)"
     >
-      <img
-        v-for="preview in previewUrls"
-        :key="preview.key"
-        :src="preview.src"
-        alt=""
-        loading="lazy"
-        referrerpolicy="no-referrer"
-        @error="hidePreview(preview.key)"
-      >
-    </a>
+      <template v-for="preview in previewUrls" :key="preview.key">
+        <button
+          v-if="preview.large"
+          class="card__preview card__preview--picture"
+          type="button"
+          :aria-label="`Open picture ${pictureNumber(preview.key)} of ${viewerImages.length}`"
+          @click="openViewer(preview.key, $event)"
+        >
+          <img
+            :src="preview.src"
+            alt=""
+            loading="lazy"
+            referrerpolicy="no-referrer"
+            @error="hidePreview(preview.key)"
+          >
+        </button>
+        <a
+          v-else
+          class="card__preview"
+          :href="safeLink(item.url)"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Open original"
+          @click="safeLink(item.url) && emit('opened', item)"
+        >
+          <img
+            :src="preview.src"
+            alt=""
+            loading="lazy"
+            referrerpolicy="no-referrer"
+            @error="hidePreview(preview.key)"
+          >
+        </a>
+      </template>
+    </div>
+    <ImageViewer
+      v-if="viewer"
+      :images="viewer.images"
+      :start="viewer.start"
+      :title="item.source_title"
+      :time="shortTime"
+      :original="safeLink(item.url)"
+      @close="closeViewer"
+      @open-original="emit('opened', item)"
+    />
 
     <ul v-if="attachmentSummary.length" class="card__attachments">
       <li v-for="label in attachmentSummary" :key="label">{{ label }}</li>

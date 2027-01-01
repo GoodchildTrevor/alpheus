@@ -10,6 +10,9 @@ const PATHS = {
   save: 'M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z',
   folder: 'M4 7a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7Z',
   more: 'M6 12h.01M12 12h.01M18 12h.01',
+  // Picture viewer.
+  previous: 'M15 5l-7 7 7 7',
+  next: 'M9 5l7 7-7 7',
   // Feed end: everything read, waiting for the collector, load older posts.
   check: 'M5 12.5l4.5 4.5L19 7.5',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2',

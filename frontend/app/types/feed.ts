@@ -50,6 +50,9 @@ export interface FeedItem {
   ad_rule: string | null
   // Image URLs: full links (VK) or paths under the API's /api/media (Telegram).
   previews: string[]
+  // Large picture of each preview, in the same order; null (or no field, from an older
+  // API) means there is nothing larger and a click opens the original post.
+  large_previews?: (string | null)[]
   // Set only in the grouped feed, for a post that stands for its event.
   event?: EventInfo | null
   // The muted word or phrase the post contains (seen only with "Show muted").
