@@ -72,7 +72,12 @@ from alpheus.feed.folders import (
 )
 from alpheus.feed.item_state import mark_items_read, set_item_state
 from alpheus.feed.muting import MutedWordError, add_muted, list_muted, muted_by, remove_muted
-from alpheus.feed.previews import item_previews, vk_previews
+from alpheus.feed.previews import (
+    item_large_previews,
+    item_previews,
+    vk_large_previews,
+    vk_previews,
+)
 from alpheus.feed.query import (
     FeedFilters,
     FeedRow,
@@ -138,6 +143,9 @@ def _to_item_out(
         is_ad=is_ad(row.ad),
         ad_rule=row.ad.rule if row.ad else None,
         previews=item_previews(
+            row.source.platform, row.item.attachments, row.item.raw, row.item.id
+        ),
+        large_previews=item_large_previews(
             row.source.platform, row.item.attachments, row.item.raw, row.item.id
         ),
         event=_to_event_info(event) if event else None,
@@ -209,9 +217,7 @@ def _to_folder_out(summary: FolderSummary) -> FolderOut:
 
 @router.get(config.VK_IMAGE_ROUTE + "/{item_id}/{index}")
 def get_vk_image(item_id: int, index: int, request: Request, session: SessionDep) -> FileResponse:
-    """Serve one image of a VK post; the first request downloads it from VK.
-
-    Only links found in stored posts are fetched, so the route cannot fetch other addresses.
+    """Serve one preview image of a VK post; the first request downloads it from VK.
 
     :param item_id: Id of the feed item.
     :param index: Position of the image among the post's previews.
@@ -220,18 +226,54 @@ def get_vk_image(item_id: int, index: int, request: Request, session: SessionDep
     :return: The image file.
     :raises HTTPException: 404 for an unknown post or image, 502 if VK does not give it.
     """
+    return _serve_vk_image(item_id, index, request, session, large=False)
+
+
+@router.get(config.VK_IMAGE_ROUTE + "/{item_id}/{index}" + config.VK_LARGE_ROUTE)
+def get_large_vk_image(
+    item_id: int, index: int, request: Request, session: SessionDep
+) -> FileResponse:
+    """Serve the large picture of one preview of a VK post, for the picture viewer.
+
+    :param item_id: Id of the feed item.
+    :param index: Position of the image among the post's previews.
+    :param request: Current request; the media folder is in the application state.
+    :param session: Database session of the request.
+    :return: The image file.
+    :raises HTTPException: 404 for an unknown post or image or a video frame, 502 if VK does
+        not give it.
+    """
+    return _serve_vk_image(item_id, index, request, session, large=True)
+
+
+def _serve_vk_image(
+    item_id: int, index: int, request: Request, session: Session, *, large: bool
+) -> FileResponse:
+    """Serve a stored VK image, downloading it first if needed.
+
+    Only links found in stored posts are fetched, so the routes cannot fetch other addresses.
+
+    :param item_id: Id of the feed item.
+    :param index: Position of the image among the post's previews.
+    :param request: Current request; the media folder is in the application state.
+    :param session: Database session of the request.
+    :param large: Serve the large picture, not the preview.
+    :return: The image file.
+    :raises HTTPException: 404 for an unknown post or image, 502 if VK does not give it.
+    """
     item = session.get(FeedItem, item_id)
     source = session.get(Source, item.source_id) if item is not None else None
-    links = vk_previews(item.raw) if source and source.platform == config.PLATFORM_VK else []
+    find_links = vk_large_previews if large else vk_previews
+    links = find_links(item.raw) if source and source.platform == config.PLATFORM_VK else []
     media_dir = request.app.state.media_dir
-    if not 0 <= index < len(links) or media_dir is None:
+    if not 0 <= index < len(links) or links[index] is None or media_dir is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No such VK image")
-    path = vk_image_path(media_dir, item_id, index)
+    path = vk_image_path(media_dir, item_id, index, large=large)
     if not path.exists():
         try:
             download_vk_image(links[index], path, request.app.state.vk_image_transport)
         except VkImageError as err:
-            logger.warning("VK image %s/%s: %s", item_id, index, err)
+            logger.warning("VK image %s: %s", path.name, err)
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=str(err)) from err
     return FileResponse(
         path,

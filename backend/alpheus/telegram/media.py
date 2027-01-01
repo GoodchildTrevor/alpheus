@@ -1,4 +1,4 @@
-"""Small image previews of Telegram messages, downloaded to the media folder."""
+"""Image previews of Telegram messages, downloaded to the media folder."""
 
 from __future__ import annotations
 
@@ -32,19 +32,29 @@ def preview_candidates(message: Any) -> list[Any]:
     return []
 
 
-def pick_preview_size(sizes: Iterable[Any]) -> Any | None:
-    """Choose the smallest size at least ``config.TELEGRAM_PREVIEW_MIN_WIDTH`` wide.
+def pick_preview_size(sizes: Iterable[Any], *, photo: bool = False) -> Any | None:
+    """Choose the size of a picture to save.
 
-    Sizes without a width (the tiny inline "stripped" ones) are ignored.
+    For a photo: the smallest size whose longest side is at least
+    ``config.TELEGRAM_PHOTO_MIN_SIDE``. For a thumbnail: the smallest size at least
+    ``config.TELEGRAM_PREVIEW_MIN_WIDTH`` wide. Sizes without a width (the tiny inline
+    "stripped" ones) are ignored.
 
     :param sizes: Telegram photo size objects.
-    :return: The chosen size, the largest one when none is wide enough, or ``None``.
+    :param photo: Whether the sizes belong to a photo, not to a document's thumbnails.
+    :return: The chosen size, the largest one when none is big enough, or ``None``.
     """
     sized = [size for size in sizes if getattr(size, "w", None)]
     if not sized:
         return None
-    wide = [size for size in sized if size.w >= config.TELEGRAM_PREVIEW_MIN_WIDTH]
-    return min(wide, key=lambda size: size.w) if wide else max(sized, key=lambda size: size.w)
+
+    def side(size: Any) -> int:
+        """Return the side of a size that the rule measures."""
+        return max(size.w, getattr(size, "h", None) or 0) if photo else size.w
+
+    minimum = config.TELEGRAM_PHOTO_MIN_SIDE if photo else config.TELEGRAM_PREVIEW_MIN_WIDTH
+    enough = [size for size in sized if side(size) >= minimum]
+    return min(enough, key=side) if enough else max(sized, key=side)
 
 
 def preview_path(channel_id: str, message_id: int) -> str:
@@ -63,7 +73,7 @@ def preview_path(channel_id: str, message_id: int) -> str:
 async def download_previews(
     client: TelegramClient, messages: Iterable[Any], channel_id: str, media_dir: Path
 ) -> dict[int, str]:
-    """Download one small preview per message that has an image.
+    """Download one picture per message that has an image: the photo or a thumbnail.
 
     A preview already on disk is not downloaded again. A failed download is logged and
     skipped: the post is still stored, only without its picture. The file is written under
@@ -79,7 +89,9 @@ async def download_previews(
     """
     previews: dict[int, str] = {}
     for message in messages:
-        size = pick_preview_size(preview_candidates(message))
+        size = pick_preview_size(
+            preview_candidates(message), photo=getattr(message, "photo", None) is not None
+        )
         if size is None:
             continue
         relative = preview_path(channel_id, message.id)

@@ -17,7 +17,7 @@ from telethon.errors import FloodWaitError
 from alpheus import config
 from alpheus.api.app import create_app
 from alpheus.db.models import FeedItem
-from alpheus.feed.previews import vk_previews
+from alpheus.feed.previews import vk_large_previews, vk_previews
 from alpheus.telegram.media import download_previews, pick_preview_size, preview_path
 from alpheus.telegram.normalize import normalize_messages
 from alpheus.vk.images import download_vk_image
@@ -353,3 +353,196 @@ def test_flood_wait_during_preview_download_reaches_the_cycle(tmp_path: Path) ->
         asyncio.run(download_previews(client, [_message(1, photo=True)], "777", tmp_path))
 
     assert list((tmp_path / "tg" / "777").iterdir()) == []
+
+
+def _photo_size(width: int, height: int) -> SimpleNamespace:
+    """Build a Telegram photo size stand-in with both sides.
+
+    :param width: Width in pixels.
+    :param height: Height in pixels.
+    :return: Size object.
+    """
+    return SimpleNamespace(w=width, h=height)
+
+
+def test_telegram_photo_size_is_measured_by_the_longest_side() -> None:
+    """Take the smallest photo size of at least 800 px on its longest side, else the largest."""
+    small, tall, large = _photo_size(240, 320), _photo_size(450, 800), _photo_size(960, 1280)
+
+    assert pick_preview_size([large, small, tall], photo=True) is tall
+    assert pick_preview_size([_photo_size(90, 90), small], photo=True) is small
+    assert pick_preview_size([_size(None), _size(320), _size(800)], photo=True).w == 800
+    # A thumbnail of a video or file still goes by its width.
+    assert pick_preview_size([large, small, tall]) is tall
+    assert pick_preview_size([_photo_size(320, 180), large]).w == 320
+
+
+def test_download_takes_800_px_for_photos_only(tmp_path: Path) -> None:
+    """Save a photo at 800 px and a video thumbnail at 320 px.
+
+    :param tmp_path: Temporary media folder.
+    """
+    sizes = [_photo_size(320, 240), _photo_size(800, 600), _photo_size(1280, 960)]
+    photo = _message(1, photo=True)
+    photo.photo.sizes = sizes
+    video = _message(2, photo=False)
+    video.document = SimpleNamespace(thumbs=sizes)
+    chosen: dict[int, int] = {}
+
+    class Recording(_FakeDownloader):
+        """Downloader that remembers the chosen size of every message."""
+
+        async def download_media(self, message, file, thumb):
+            """Record the size and write the file.
+
+            :param message: Message whose preview is downloaded.
+            :param file: Target path.
+            :param thumb: Chosen size.
+            :return: The path written.
+            """
+            chosen[message.id] = thumb.w
+            return await super().download_media(message, file, thumb)
+
+    asyncio.run(download_previews(Recording(), [photo, video], "777", tmp_path))
+
+    assert chosen == {1: 800, 2: 320}
+
+
+def _sized(name: str, width: int, height: int | None = None) -> dict:
+    """Build one VK size entry on VK's image server.
+
+    :param name: File name in the link.
+    :param width: Width in pixels.
+    :param height: Height in pixels; ``None`` leaves the field out.
+    :return: Size entry.
+    """
+    size = {"url": f"https://sun9-1.userapi.com/{name}.jpg", "width": width}
+    if height is not None:
+        size["height"] = height
+    return size
+
+
+def test_vk_large_previews_pick_by_the_longest_side() -> None:
+    """Take the smallest size of at least 1280 px, else the largest; video frames have none."""
+    tall = [_sized("s", 320, 480), _sized("tall", 853, 1280), _sized("huge", 1440, 2160)]
+    no_height = [_sized("a", 604), _sized("b", 1280, 0), _sized("c", 2560)]
+    only_small = [_sized("d", 130, 90), _sized("e", 807, 600)]
+    raw = {
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": tall}},
+            {"type": "video", "video": {"image": tall}},
+            {"type": "link", "link": {"photo": {"sizes": no_height}}},
+        ],
+        "copy_history": [{"attachments": [{"type": "photo", "photo": {"sizes": only_small}}]}],
+    }
+
+    assert vk_large_previews(raw) == [
+        "https://sun9-1.userapi.com/tall.jpg",
+        None,
+        "https://sun9-1.userapi.com/b.jpg",
+        "https://sun9-1.userapi.com/e.jpg",
+    ]
+    assert vk_large_previews(None) == []
+
+
+def test_feed_returns_large_previews_in_step_with_previews(
+    session_factory: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """Give one large entry per preview, in order, and none for frames and thumbnails.
+
+    :param session_factory: Session factory of the test database.
+    :param tmp_path: Temporary media folder.
+    """
+    photo = {"type": "photo", "photo": {"sizes": [_sized("s", 604, 400), _sized("l", 1280, 850)]}}
+    single = _userapi_photo()
+    link = {"type": "link", "link": {"photo": photo["photo"]}}
+    video = {"type": "video", "video": {"image": [_sized("v", 800, 450)]}}
+    with session_factory() as session:
+        vk = add_source(session, external_id="1", title="VK")
+        vk.platform = config.PLATFORM_VK
+        tg = add_source(session, external_id="777", title="TG")
+        vk_item = add_item(session, vk, "1", minutes_ago=1, text="vk")
+        vk_link = add_item(session, vk, "2", minutes_ago=2, text="vk link")
+        tg_item = add_item(session, tg, "5", minutes_ago=3, text="tg")
+        tg_link = add_item(session, tg, "6", minutes_ago=4, text="tg link")
+        session.get(FeedItem, vk_item.id).raw = {
+            "attachments": [video, photo, single, video, photo]
+        }
+        session.get(FeedItem, vk_link.id).raw = {"attachments": [link]}
+        kinds = ["video", "photo", "gif", "photo", "file", "photo"]
+        attachments = [
+            {"type": kind, "preview": f"tg/777/{number}.jpg"} for number, kind in enumerate(kinds)
+        ]
+        # An attachment without a downloaded picture takes no place among the previews.
+        attachments.insert(1, {"type": "photo"})
+        session.get(FeedItem, tg_item.id).attachments = attachments
+        session.get(FeedItem, tg_link.id).attachments = [
+            {"type": "link", "preview": "tg/777/9.jpg"}
+        ]
+        session.commit()
+
+    with TestClient(create_app(session_factory, media_dir=tmp_path)) as client:
+        items = {item["text"]: item for item in client.get("/api/feed").json()["items"]}
+
+    base = f"/api/vk-image/{vk_item.id}"
+    assert items["vk"]["previews"] == [f"{base}/{index}" for index in range(4)]
+    # The third photo has one size only, so its preview is its large picture.
+    assert items["vk"]["large_previews"] == [None, f"{base}/1/large", f"{base}/2", None]
+    assert items["vk link"]["large_previews"] == [f"/api/vk-image/{vk_link.id}/0/large"]
+    media = "/api/media/tg/777"
+    assert items["tg"]["previews"] == [f"{media}/{number}.jpg" for number in range(4)]
+    assert items["tg"]["large_previews"] == [None, f"{media}/1.jpg", None, f"{media}/3.jpg"]
+    assert items["tg link"]["large_previews"] == [f"{media}/9.jpg"]
+
+
+def test_vk_large_image_is_downloaded_once_into_its_own_file(
+    session_factory: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """Serve the large picture from its own file; a video frame has none.
+
+    :param session_factory: Session factory of the test database.
+    :param tmp_path: Temporary media folder.
+    """
+    photo = {"type": "photo", "photo": {"sizes": [_sized("s", 604, 400), _sized("l", 1280, 850)]}}
+    video = {"type": "video", "video": {"image": [_sized("v", 800, 450)]}}
+    client, item_id, requested = _vk_post_client(
+        session_factory,
+        tmp_path,
+        {"attachments": [photo, video]},
+        lambda request: httpx.Response(200, content=b"big", headers={"content-type": "image/jpeg"}),
+    )
+    with client:
+        first = client.get(f"/api/vk-image/{item_id}/0/large")
+        second = client.get(f"/api/vk-image/{item_id}/0/large")
+        frame = client.get(f"/api/vk-image/{item_id}/1/large")
+        missing = client.get(f"/api/vk-image/{item_id}/2/large")
+        unknown = client.get("/api/vk-image/999/0/large")
+
+    assert (first.status_code, first.content) == (200, b"big")
+    assert (second.status_code, second.content) == (200, b"big")
+    assert "max-age" in first.headers["cache-control"]
+    assert requested == ["https://sun9-1.userapi.com/l.jpg"]
+    assert [path.name for path in (tmp_path / "vk").iterdir()] == [f"{item_id}_0_large.jpg"]
+    assert (frame.status_code, missing.status_code, unknown.status_code) == (404, 404, 404)
+
+
+def test_vk_large_image_refuses_a_foreign_link(
+    session_factory: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """Check the host of the large picture like that of the preview.
+
+    :param session_factory: Session factory of the test database.
+    :param tmp_path: Temporary media folder.
+    """
+    sizes = [{"url": "https://evil.test/a.jpg", "width": 1280}]
+    client, item_id, requested = _vk_post_client(
+        session_factory,
+        tmp_path,
+        {"attachments": [{"type": "photo", "photo": {"sizes": sizes}}]},
+        lambda request: httpx.Response(200, content=b"x", headers={"content-type": "image/jpeg"}),
+    )
+    with client:
+        response = client.get(f"/api/vk-image/{item_id}/0/large")
+
+    assert response.status_code == 502
+    assert requested == []
