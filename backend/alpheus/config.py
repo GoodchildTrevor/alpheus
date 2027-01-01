@@ -336,8 +336,13 @@ SEARCH_INDEX_BATCH_SIZE = 200
 # Post images. Cards show at most this many previews.
 PREVIEWS_PER_POST = 4
 # A preview is the smallest image size at least this wide (pixels), else the largest one.
+# For Telegram this applies to the thumbnails of videos, GIFs and files; photos follow
+# TELEGRAM_PHOTO_MIN_SIDE.
 VK_PREVIEW_MIN_WIDTH = 320
 TELEGRAM_PREVIEW_MIN_WIDTH = 320
+# A Telegram photo is saved once, as the smallest size whose longest side is at least this
+# (pixels), else the largest one. The cards and the picture viewer both show that file.
+TELEGRAM_PHOTO_MIN_SIDE = 800
 # Downloaded previews live under the media folder: <media>/tg/<channel id>/<message id>.jpg
 TELEGRAM_MEDIA_SUBDIR = "tg"
 TELEGRAM_PREVIEW_SUFFIX = ".jpg"

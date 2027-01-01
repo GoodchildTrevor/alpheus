@@ -353,3 +353,56 @@ def test_flood_wait_during_preview_download_reaches_the_cycle(tmp_path: Path) ->
         asyncio.run(download_previews(client, [_message(1, photo=True)], "777", tmp_path))
 
     assert list((tmp_path / "tg" / "777").iterdir()) == []
+
+
+def _photo_size(width: int, height: int) -> SimpleNamespace:
+    """Build a Telegram photo size stand-in with both sides.
+
+    :param width: Width in pixels.
+    :param height: Height in pixels.
+    :return: Size object.
+    """
+    return SimpleNamespace(w=width, h=height)
+
+
+def test_telegram_photo_size_is_measured_by_the_longest_side() -> None:
+    """Take the smallest photo size of at least 800 px on its longest side, else the largest."""
+    small, tall, large = _photo_size(240, 320), _photo_size(450, 800), _photo_size(960, 1280)
+
+    assert pick_preview_size([large, small, tall], photo=True) is tall
+    assert pick_preview_size([_photo_size(90, 90), small], photo=True) is small
+    assert pick_preview_size([_size(None), _size(320), _size(800)], photo=True).w == 800
+    # A thumbnail of a video or file still goes by its width.
+    assert pick_preview_size([large, small, tall]) is tall
+    assert pick_preview_size([_photo_size(320, 180), large]).w == 320
+
+
+def test_download_takes_800_px_for_photos_only(tmp_path: Path) -> None:
+    """Save a photo at 800 px and a video thumbnail at 320 px.
+
+    :param tmp_path: Temporary media folder.
+    """
+    sizes = [_photo_size(320, 240), _photo_size(800, 600), _photo_size(1280, 960)]
+    photo = _message(1, photo=True)
+    photo.photo.sizes = sizes
+    video = _message(2, photo=False)
+    video.document = SimpleNamespace(thumbs=sizes)
+    chosen: dict[int, int] = {}
+
+    class Recording(_FakeDownloader):
+        """Downloader that remembers the chosen size of every message."""
+
+        async def download_media(self, message, file, thumb):
+            """Record the size and write the file.
+
+            :param message: Message whose preview is downloaded.
+            :param file: Target path.
+            :param thumb: Chosen size.
+            :return: The path written.
+            """
+            chosen[message.id] = thumb.w
+            return await super().download_media(message, file, thumb)
+
+    asyncio.run(download_previews(Recording(), [photo, video], "777", tmp_path))
+
+    assert chosen == {1: 800, 2: 320}
