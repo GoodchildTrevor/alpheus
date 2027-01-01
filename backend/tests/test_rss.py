@@ -184,6 +184,7 @@ def test_site_link_is_added_and_shows_previews(
     assert asyncio.run(collect()) == 1
     item = api_client.get("/api/feed").json()["items"][0]
     assert item["previews"] == ["https://blog.example/a.png"]
+    assert item["large_previews"] == ["https://blog.example/a.png"]
     assert item["url"] == "https://blog.example/1"
 
 

@@ -25,6 +25,7 @@ from alpheus.db.models import (
 from alpheus.exceptions import ConfigError
 from alpheus.maintenance.cleanup import clean_up
 from alpheus.settings import load_settings
+from alpheus.vk.images import vk_image_path
 
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=UTC)
 KEEP_DAYS = 30
@@ -139,13 +140,19 @@ def test_old_posts_go_and_kept_posts_stay(
     kept_vk = vk_folder / f"{recent.id}_0{config.VK_IMAGE_SUFFIX}"
     old_vk.write_bytes(b"jpg")
     kept_vk.write_bytes(b"jpg")
+    old_large = vk_image_path(tmp_path, old.id, 0, large=True)
+    kept_large = vk_image_path(tmp_path, recent.id, 0, large=True)
+    old_large.write_bytes(b"jpg")
+    kept_large.write_bytes(b"jpg")
 
     result = clean_up(session_factory, KEEP_DAYS, tmp_path, now=NOW)
 
-    assert (result.posts, result.previews, result.sources) == (1, 2, [])
+    assert (result.posts, result.previews, result.sources) == (1, 3, [])
     assert not preview.exists()
     assert not old_vk.exists()
+    assert not old_large.exists()
     assert kept_vk.exists()
+    assert kept_large.exists()
     with session_factory() as session:
         assert set(session.scalars(select(FeedItem.id))) == kept_ids
         assert set(session.scalars(select(ItemSearchText.item_id))) == kept_ids

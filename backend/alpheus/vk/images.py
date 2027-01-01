@@ -23,25 +23,29 @@ class VkImageError(AlpheusError):
     """A VK image cannot be downloaded: a foreign link, a failed request or not an image."""
 
 
-def vk_image_url(item_id: int, index: int) -> str:
+def vk_image_url(item_id: int, index: int, *, large: bool = False) -> str:
     """Build the API path of one image of a VK post.
 
     :param item_id: Id of the feed item.
     :param index: Position of the image among the post's previews.
+    :param large: Address the large picture of the viewer, not the preview.
     :return: URL path under the API prefix.
     """
-    return f"{config.API_PREFIX}{config.VK_IMAGE_ROUTE}/{item_id}/{index}"
+    suffix = config.VK_LARGE_ROUTE if large else ""
+    return f"{config.API_PREFIX}{config.VK_IMAGE_ROUTE}/{item_id}/{index}{suffix}"
 
 
-def vk_image_path(media_dir: Path, item_id: int, index: int) -> Path:
+def vk_image_path(media_dir: Path, item_id: int, index: int, *, large: bool = False) -> Path:
     """Return the file that keeps one downloaded image of a VK post.
 
     :param media_dir: Media folder of the API.
     :param item_id: Id of the feed item.
     :param index: Position of the image among the post's previews.
+    :param large: The file of the large picture, not of the preview.
     :return: Path of the file (it may not exist yet).
     """
-    return media_dir / config.VK_MEDIA_SUBDIR / f"{item_id}_{index}{config.VK_IMAGE_SUFFIX}"
+    mark = config.VK_LARGE_FILE_MARK if large else ""
+    return media_dir / config.VK_MEDIA_SUBDIR / f"{item_id}_{index}{mark}{config.VK_IMAGE_SUFFIX}"
 
 
 def _check_host(link: str) -> None:

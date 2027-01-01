@@ -53,6 +53,8 @@ class FeedItemOut(BaseModel):
     ad_rule: str | None = None
     # Image URLs: full links for VK, paths under the API's media prefix for Telegram.
     previews: list[str] = Field(default_factory=list)
+    # The large picture of each preview, same length and order; None when there is none.
+    large_previews: list[str | None] = Field(default_factory=list)
     # Set only in the feed grouped by events, for an item that stands for its event.
     event: EventInfo | None = None
     # The muted word or phrase the item contains, if any (shown with "Show muted").

@@ -343,6 +343,12 @@ TELEGRAM_PREVIEW_MIN_WIDTH = 320
 # A Telegram photo is saved once, as the smallest size whose longest side is at least this
 # (pixels), else the largest one. The cards and the picture viewer both show that file.
 TELEGRAM_PHOTO_MIN_SIDE = 800
+# Attachment types whose saved Telegram picture the viewer opens large; the other types only
+# have a thumbnail. Names come from TELEGRAM_ATTACHMENT_ATTRIBUTES and "link".
+TELEGRAM_LARGE_ATTACHMENT_TYPES = ("photo", "link")
+# The viewer's VK picture is the smallest size whose longest side is at least this (pixels),
+# else the largest one.
+VK_LARGE_MIN_SIDE = 1280
 # Downloaded previews live under the media folder: <media>/tg/<channel id>/<message id>.jpg
 TELEGRAM_MEDIA_SUBDIR = "tg"
 TELEGRAM_PREVIEW_SUFFIX = ".jpg"
@@ -356,6 +362,10 @@ MEDIA_URL_PREFIX = "/api/media"
 VK_IMAGE_ROUTE = "/vk-image"
 VK_MEDIA_SUBDIR = "vk"
 VK_IMAGE_SUFFIX = ".jpg"
+# The large picture of the viewer: this route after the preview's route, and this addition to
+# the file name: <media>/vk/<item id>_<index>_large.jpg
+VK_LARGE_ROUTE = "/large"
+VK_LARGE_FILE_MARK = "_large"
 # Hosts an image link may point to (the host itself or a subdomain); others are refused.
 # Video frames come from okcdn.ru, the CDN of VK's sister service Odnoklassniki.
 VK_IMAGE_HOSTS = (
